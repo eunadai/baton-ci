@@ -1,14 +1,18 @@
-import type { Check, Finding, Tree } from "../core/check.js"
+import type { Check, Finding, Lines, Tree } from "../core/check.js"
+import { languageOf } from "../core/source.js"
 
-// A cap per path, in bytes or non-blank lines summed over a folder. Caps only go down: a change that raises or
-// removes a cap of the base fails, so a piece can shrink but never grow back past what it reached.
+// A cap per path: on its bytes or non-blank lines, summed over a folder, or on the lines of each code file under
+// it. Caps only go down, so a piece can shrink but never grow back past what it reached.
 
-const MEASURES = ["maxBytes", "maxLines"] as const
+const SUMS = ["maxBytes", "maxLines"] as const
+const MEASURES = [...SUMS, "maxFileLines"] as const
+type Sum = (typeof SUMS)[number]
 type Measure = (typeof MEASURES)[number]
 export type Caps = Readonly<Record<string, Readonly<Partial<Record<Measure, number>>>>>
-export type Size = Readonly<Record<Measure, number>>
+export type Size = Readonly<Record<Sum, number>>
+export type Files = ReadonlyMap<string, number>
 
-const UNIT: Record<Measure, string> = { maxBytes: "bytes", maxLines: "lines" }
+const UNIT: Record<Measure, string> = { maxBytes: "bytes", maxLines: "lines", maxFileLines: "lines in one file" }
 
 export const parseCaps = (value: unknown): { readonly caps: Caps } | { readonly error: string } => {
   if (value === undefined) return { caps: {} }
@@ -16,7 +20,7 @@ export const parseCaps = (value: unknown): { readonly caps: Caps } | { readonly 
   for (const [path, caps] of Object.entries(value)) {
     if (typeof caps !== "object" || caps === null || Array.isArray(caps)) return { error: `limits.${path} must be an object` }
     for (const [key, cap] of Object.entries(caps)) {
-      if (!(MEASURES as ReadonlyArray<string>).includes(key)) return { error: `limits.${path}: unknown measure "${key}", use ${MEASURES.join(" or ")}` }
+      if (!(MEASURES as ReadonlyArray<string>).includes(key)) return { error: `limits.${path}: unknown measure "${key}", use ${MEASURES.join(", ")}` }
       if (!Number.isInteger(cap) || (cap as number) <= 0) return { error: `limits.${path}.${key} must be a positive integer` }
     }
   }
@@ -33,11 +37,24 @@ const measure = (tree: Tree, path: string): Size | undefined => {
   return files.length ? sizeOf(files.map((file) => tree.read(file) ?? "")) : undefined
 }
 
+// "." is the whole repository. Only code has a cap per file: a lockfile is long without being hard to read.
+export const codeUnder = (lines: ReadonlyMap<string, Lines>, path: string): Files =>
+  new Map([...lines].flatMap(([file, { all }]) => ((path === "." || file === path || file.startsWith(`${path}/`)) && languageOf(file)?.identifiers === true ? [[file, all] as const] : [])))
+
+// Only a new file or one that grew fails, so a repository can adopt a cap before every file fits.
+export const judgeFiles = (cap: number, now: Files, before: Files | undefined): ReadonlyArray<Finding> =>
+  [...now].flatMap(([file, lines]) => {
+    const was = before?.get(file)
+    if (lines <= cap || (was !== undefined && lines <= was)) return []
+    const from = was === undefined ? "" : `, up from ${was}`
+    return [{ file, message: `${file}: ${lines} lines${from}, over the cap of ${cap} for one file. Split it by what it does, or take something out.` }]
+  })
+
 export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps): ReadonlyArray<Finding> => {
   const findings: Array<Finding> = []
   for (const [path, measures] of Object.entries(caps)) {
     const size = sizes.get(path)
-    for (const m of MEASURES) {
+    for (const m of SUMS) {
       const cap = measures[m]
       if (cap !== undefined && size !== undefined && size[m] > cap)
         findings.push({ file: path, message: `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}. Take something out before adding.` })
@@ -48,8 +65,8 @@ export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps):
       const from = measures[m]
       if (from === undefined) continue
       const to = caps[path]?.[m]
-      if (to === undefined) findings.push({ message: `${path}: the ${UNIT[m]} cap (${from}) was removed. Caps only go down.` })
-      else if (to > from) findings.push({ message: `${path}: the ${UNIT[m]} cap went up from ${from} to ${to}. Caps only go down.` })
+      if (to === undefined) findings.push({ message: `${path}: the cap on ${UNIT[m]} (${from}) was removed. Caps only go down.` })
+      else if (to > from) findings.push({ message: `${path}: the cap on ${UNIT[m]} went up from ${from} to ${to}. Caps only go down.` })
     }
   }
   return findings
@@ -58,7 +75,7 @@ export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps):
 export const limits: Check = {
   name: "limits",
   title: "Size caps",
-  run: ({ head, config, baseConfig }) => {
+  run: ({ head, base, config, baseConfig }) => {
     const parsed = parseCaps(config)
     if ("error" in parsed) return parsed
     const parsedBase = parseCaps(baseConfig)
@@ -68,9 +85,17 @@ export const limits: Check = {
       const size = measure(head, path)
       return size ? [[path, size] as const] : []
     }))
-    const rows = Object.entries(caps).flatMap(([path, measures]) =>
-      Object.entries(measures).map(([m, cap]) => ({ cells: [path, String(sizes.get(path)?.[m as Measure] ?? "absent"), `${cap} ${UNIT[m as Measure]}`] })),
-    )
-    return { findings: judge(caps, sizes, parsedBase.caps), table: { header: ["Path", "Size", "Cap"], rows } }
+    const findings = [...judge(caps, sizes, parsedBase.caps)]
+    const rows = []
+    for (const [path, measures] of Object.entries(caps)) {
+      for (const m of SUMS) if (measures[m] !== undefined) rows.push({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${measures[m]} ${UNIT[m]}`] })
+      const cap = measures.maxFileLines
+      if (cap === undefined) continue
+      const now = codeUnder(head.lines(), path)
+      findings.push(...judgeFiles(cap, now, base === undefined ? undefined : codeUnder(base.lines(), path)))
+      const [largest, lines] = [...now].sort((a, b) => b[1] - a[1])[0] ?? ["no code", 0]
+      rows.push({ cells: [path, `${lines} in ${largest}`, `${cap} ${UNIT.maxFileLines}`] })
+    }
+    return { findings, table: { header: ["Path", "Size", "Cap"], rows } }
   },
 }
