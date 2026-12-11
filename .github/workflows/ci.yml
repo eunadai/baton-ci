@@ -36,3 +36,6 @@ jobs:
       # This repo's own caps, with the bundle just checked against src/.
       - name: limits
         run: node dist/cli.mjs limits
+
+  security:
+    uses: ./.github/workflows/security.yml
