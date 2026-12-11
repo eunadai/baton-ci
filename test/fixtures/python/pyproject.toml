@@ -1,0 +1,9 @@
+# The smallest project that proves the tests-python workflow in this repo's own CI: its one command runs a
+# module that is only there after the sync, from the dev group.
+[project]
+name = "fixture"
+version = "0.0.0"
+requires-python = ">=3.12"
+
+[dependency-groups]
+dev = ["pyflakes"]
