@@ -8,7 +8,8 @@ const stop = (message) => {
   process.exit(1)
 }
 
-git("fetch", "--quiet", "--tags", "origin", "main")
+// --force because the major tag moves on every release, and a plain fetch refuses to move a tag it has.
+git("fetch", "--quiet", "--tags", "--force", "origin", "main")
 if (git("rev-parse", "--abbrev-ref", "HEAD") !== "main") stop("Release from main.")
 if (git("status", "--porcelain")) stop("The working tree has changes.")
 if (git("rev-parse", "HEAD") !== git("rev-parse", "origin/main")) stop("main is not the same as origin/main.")
