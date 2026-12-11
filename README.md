@@ -34,14 +34,22 @@ jobs:
 
 ## Checks
 
-- **`limits`**: a cap per path, in bytes or non-blank lines summed over a folder. A change fails when a path goes over its cap, or when it raises or removes a cap the base had: caps only go down. A path that does not exist yet passes.
+- **`limits`**: a cap per path, in bytes or non-blank lines summed over a folder. A change fails when a path goes over its cap, or when it raises or removes a cap of its base: caps only go down. A path that does not exist yet passes.
+- **`conventions`**: reads only the lines a change adds.
+  - A new identifier with a Portuguese word fails (`CartaoPagamento`). The words come from a short list of the ones common in code; words English shares (`data`, `total`, `base`) are left out, so English code never fails. A name the base's code already has passes: existing code is not renamed.
+  - A comment that carries history fails: a date, a pull request or issue number, a commit, and the ticket prefixes and names the config lists.
+  - It reads line by line, with no parser: text in strings is skipped, and the inner lines of a multi-line string or comment are read as code.
+  - Config, taken from the base so a change cannot loosen its own rule: `extraWords`, `allowedWords`, `ticketPrefixes`, `names` and `ignore` (globs).
 
-Next: `conventions` (English identifiers, comments without tickets or dates), `security` (vulnerable dependencies, secrets in the diff) and `tests` (the project's own typecheck, lint and tests).
+On a pull request the checks read the result of merging the change into its base, so what passes is what lands. Callers trigger on `pull_request` and `push`. A first push has no base, and the diff-based checks pass.
+
+Next: `security` (vulnerable dependencies, secrets in the diff) and `tests` (the project's own typecheck, lint and tests).
 
 ## Architecture
 
-- **A check is a pure function.** It gets two trees (the head and the base) and its section of the config, and returns findings. It never reads the disk, git or the environment, so a table test covers it whole. `src/core/check.ts` holds the contract.
-- **`src/core/trees.ts`** gives the two trees: the working tree, and a commit read through git, so the base needs no second checkout.
+- **A check is a pure function.** It gets two trees (the head and the base), the lines the change adds and its section of the config, and returns findings. It never reads the disk, git or the environment, so a table test covers it whole. `src/core/check.ts` holds the contract.
+- **`src/core/trees.ts`** is the only core file that touches the disk and git: the working tree, a commit read through git (so the base needs no second checkout) and the diff between them.
+- **`src/core/diff.ts`, `source.ts` and `glob.ts`** are pure helpers every check shares: the added lines of a diff, code and comment on a line, and path globs.
 - **`src/core/config.ts`** reads `.github/checks.json`. One file for every check.
 - **`src/cli.ts`** is the only file that touches the process: it picks the check, builds the trees, prints the annotations and the run summary, and sets the exit code.
 - **`src/checks/<name>.ts`** is one check. Adding a check is one file there, one line in `src/checks/index.ts` and its table test.
