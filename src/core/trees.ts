@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import type { AddedLine, Tree } from "./check.js"
-import { parseAdded } from "./diff.js"
+import { parseAdded, parseCounts } from "./diff.js"
 import { IDENTIFIER_FILES } from "./source.js"
 
 const git = (root: string, args: ReadonlyArray<string>): string =>
@@ -19,6 +19,15 @@ const mentions = (root: string, where: ReadonlyArray<string>) => (identifier: st
   }
 }
 
+// One git call for the whole tree, over tracked text files only. `git grep` exits 1 when nothing matches.
+const lines = (root: string, sha?: string) => (): ReadonlyMap<string, number> => {
+  try {
+    return parseCounts(git(root, ["grep", "-c", "-I", "-z", "-e", "[^[:space:]]", ...(sha === undefined ? [] : [sha]), "--"]), sha === undefined ? "" : `${sha}:`)
+  } catch {
+    return new Map()
+  }
+}
+
 export const workingTree = (root: string): Tree => {
   const files = (path: string): ReadonlyArray<string> => {
     const full = join(root, path)
@@ -32,6 +41,7 @@ export const workingTree = (root: string): Tree => {
     },
     files,
     mentions: mentions(root, []),
+    lines: lines(root),
   }
 }
 
@@ -48,6 +58,7 @@ export const commitTree = (root: string, sha: string): Tree => {
     },
     files: (path) => git(root, ["ls-tree", "-r", "--name-only", sha, "--", path]).split("\n").filter(Boolean),
     mentions: mentions(root, [sha]),
+    lines: lines(root, sha),
   }
 }
 

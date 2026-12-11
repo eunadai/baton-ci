@@ -5,8 +5,8 @@ import { appendFileSync } from "node:fs";
 
 // src/core/glob.ts
 var escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-var matcher = (globs) => {
-  const patterns = globs.map((glob) => {
+var matcher = (globs2) => {
+  const patterns = globs2.map((glob) => {
     const body = glob.split("**/").map((part) => part.split("**").map((piece) => piece.split("*").map(escape).join("[^/]*")).join(".*")).join("(?:.*/)?");
     return new RegExp(`^${body}$`);
   });
@@ -101,14 +101,14 @@ var historyRules = (config2) => [
   ...config2.names?.length ? [["a name", new RegExp(`(?<![\\p{L}\\p{N}_])(?:${anyOf(config2.names)})(?![\\p{L}\\p{N}_])`, "iu")]] : []
 ];
 var IDENTIFIER = /[\p{L}_$][\p{L}\p{N}_$]*/gu;
-var judge = (lines2, config2, known) => {
+var judge = (lines3, config2, known) => {
   const ignored = matcher(config2.ignore ?? []);
   const extra = new Set((config2.extraWords ?? []).map(normalize));
   const allowed = new Set((config2.allowedWords ?? []).map(normalize));
   const rules = historyRules(config2);
   const seen = /* @__PURE__ */ new Set();
   const findings2 = [];
-  for (const { file, line, text } of lines2) {
+  for (const { file, line, text } of lines3) {
     const language = languageOf(file);
     if (!language || ignored(file)) continue;
     const { code, comment } = splitLine(text, language);
@@ -204,8 +204,69 @@ var limits = {
   }
 };
 
+// src/checks/ratio.ts
+var globs = (value) => Array.isArray(value) && value.every((glob) => typeof glob === "string");
+var parseRule = (value) => {
+  if (value === void 0) return { rule: void 0 };
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return { error: "ratio must be an object" };
+  const { tests, ignore = [], max, ...rest } = value;
+  const unknown = Object.keys(rest)[0];
+  if (unknown !== void 0) return { error: `ratio: unknown key "${unknown}", use tests, ignore or max` };
+  if (!globs(tests) || tests.length === 0) return { error: "ratio.tests must list the globs of the test files" };
+  if (!globs(ignore)) return { error: "ratio.ignore must be a list of globs" };
+  if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) return { error: "ratio.max must be a positive number" };
+  return { rule: { tests, ignore, max } };
+};
+var weigh = (lines3, rule) => {
+  const isTest = matcher(rule.tests);
+  const ignored = matcher(rule.ignore);
+  let tests = 0;
+  let logic = 0;
+  for (const [path, count] of lines3) {
+    if (ignored(path) || languageOf(path)?.identifiers !== true) continue;
+    if (isTest(path)) tests += count;
+    else logic += count;
+  }
+  return { tests, logic };
+};
+var ratioOf = ({ tests, logic }) => logic === 0 ? tests === 0 ? 0 : Number.POSITIVE_INFINITY : tests / logic;
+var shown = (ratio2) => Number.isFinite(ratio2) ? ratio2.toFixed(2) : "no logic at all";
+var judge3 = (now, before, max, baseMax) => {
+  const findings2 = [];
+  const ratio2 = ratioOf(now);
+  if (ratio2 > max && (before === void 0 || ratio2 > ratioOf(before))) {
+    const from = before === void 0 ? "" : `, up from ${shown(ratioOf(before))}`;
+    findings2.push({
+      message: `Tests are ${shown(ratio2)} lines per line of logic (${now.tests} over ${now.logic})${from}, over the cap of ${max}. A test stays only if its failure would find a bug: take tests out, or prove the same with fewer.`
+    });
+  }
+  if (baseMax !== void 0 && max > baseMax) findings2.push({ message: `The cap went up from ${baseMax} to ${max}. Caps only go down.` });
+  return findings2;
+};
+var ratio = {
+  name: "ratio",
+  title: "Tests per logic",
+  run: ({ head: head2, base: base2, config: config2, baseConfig: baseConfig2 }) => {
+    const parsed = parseRule(config2);
+    if ("error" in parsed) return parsed;
+    const parsedBase = parseRule(baseConfig2);
+    if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` };
+    const { rule } = parsed;
+    if (rule === void 0) {
+      if (parsedBase.rule === void 0) return { error: "ratio needs the globs of the test files (tests) and a cap (max)" };
+      return { findings: [{ message: `The cap (${parsedBase.rule.max}) was removed. Caps only go down.` }] };
+    }
+    const counted = parsedBase.rule ?? rule;
+    const now = weigh(head2.lines(), counted);
+    const before = base2 === void 0 ? void 0 : weigh(base2.lines(), counted);
+    const row = (label, weight) => ({ cells: [label, String(weight.tests), String(weight.logic), shown(ratioOf(weight))] });
+    const rows = [row("After this change", now), ...before === void 0 ? [] : [row("Before", before)], { cells: ["Cap", "", "", String(rule.max)] }];
+    return { findings: judge3(now, before, rule.max, parsedBase.rule?.max), table: { header: ["", "Tests", "Logic", "Tests per logic"], rows } };
+  }
+};
+
 // src/checks/index.ts
-var CHECKS = [limits, conventions];
+var CHECKS = [limits, conventions, ratio];
 
 // src/core/config.ts
 var CONFIG_PATH = ".github/checks.json";
@@ -256,6 +317,14 @@ var parseAdded = (diff) => {
   }
   return added;
 };
+var parseCounts = (output, prefix = "") => {
+  const counts = /* @__PURE__ */ new Map();
+  for (const record of output.split("\n")) {
+    const [name2, count] = record.split("\0");
+    if (name2 !== void 0 && count !== void 0 && name2.startsWith(prefix)) counts.set(name2.slice(prefix.length), Number(count));
+  }
+  return counts;
+};
 
 // src/core/trees.ts
 var git = (root, args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 });
@@ -265,6 +334,13 @@ var mentions = (root, where) => (identifier) => {
     return true;
   } catch {
     return false;
+  }
+};
+var lines = (root, sha2) => () => {
+  try {
+    return parseCounts(git(root, ["grep", "-c", "-I", "-z", "-e", "[^[:space:]]", ...sha2 === void 0 ? [] : [sha2], "--"]), sha2 === void 0 ? "" : `${sha2}:`);
+  } catch {
+    return /* @__PURE__ */ new Map();
   }
 };
 var workingTree = (root) => {
@@ -279,7 +355,8 @@ var workingTree = (root) => {
       return existsSync(full) && statSync(full).isFile() ? readFileSync(full, "utf8") : void 0;
     },
     files,
-    mentions: mentions(root, [])
+    mentions: mentions(root, []),
+    lines: lines(root)
   };
 };
 var commitTree = (root, sha2) => {
@@ -293,7 +370,8 @@ var commitTree = (root, sha2) => {
       }
     },
     files: (path) => git(root, ["ls-tree", "-r", "--name-only", sha2, "--", path]).split("\n").filter(Boolean),
-    mentions: mentions(root, [sha2])
+    mentions: mentions(root, [sha2]),
+    lines: lines(root, sha2)
   };
 };
 var addedSince = (root, sha2) => parseAdded(git(root, ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", sha2, "--"]));
@@ -329,10 +407,10 @@ var result = run(context);
 if ("error" in result) fail(title, result.error);
 var { findings, table } = result;
 for (const f of findings) console.log(annotate(title, f));
-var lines = [`## ${title}`, ""];
-if (table) lines.push(`| ${table.header.join(" | ")} |`, `|${table.header.map(() => "---").join("|")}|`, ...table.rows.map((r) => `| ${r.cells.join(" | ")} |`), "");
-lines.push(findings.length ? findings.map((f) => `- ${f.message}`).join("\n") : "Nothing to fix.", "");
-var summary = lines.join("\n");
+var lines2 = [`## ${title}`, ""];
+if (table) lines2.push(`| ${table.header.join(" | ")} |`, `|${table.header.map(() => "---").join("|")}|`, ...table.rows.map((r) => `| ${r.cells.join(" | ")} |`), "");
+lines2.push(findings.length ? findings.map((f) => `- ${f.message}`).join("\n") : "Nothing to fix.", "");
+var summary = lines2.join("\n");
 console.log(summary);
 if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
 process.exitCode = findings.length ? 1 : 0;

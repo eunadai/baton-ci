@@ -65,7 +65,7 @@ it.each([
 
 // Contract: the rule a change is judged by is the base's, so a change cannot switch its own check off.
 it("judges with the base's config, not the head's", () => {
-  const empty: Tree = { read: () => undefined, files: () => [], mentions: () => false }
+  const empty: Tree = { read: () => undefined, files: () => [], mentions: () => false, lines: () => new Map() }
   const run = (base: Tree | undefined) =>
     conventions.run({ head: empty, base, added: () => [{ file: "a.ts", line: 1, text: "const pedido = 1" }], config: { ignore: ["**"] }, baseConfig: undefined })
   expect(run(empty)).toEqual({ findings: [{ file: "a.ts", line: 1, message: portuguese("pedido", "pedido") }] })

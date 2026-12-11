@@ -7,6 +7,15 @@
       "maxBytes": 8192
     }
   },
+  "ratio": {
+    "tests": [
+      "test/**"
+    ],
+    "ignore": [
+      "dist/**"
+    ],
+    "max": 0.6
+  },
   "conventions": {
     "ignore": [
       "dist/**"

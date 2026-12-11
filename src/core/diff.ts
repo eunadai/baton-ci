@@ -30,3 +30,13 @@ export const parseAdded = (diff: string): ReadonlyArray<AddedLine> => {
   }
   return added
 }
+
+// `git grep -c -z` prints "path\0count" per file, and "commit:path\0count" when it reads a commit.
+export const parseCounts = (output: string, prefix = ""): ReadonlyMap<string, number> => {
+  const counts = new Map<string, number>()
+  for (const record of output.split("\n")) {
+    const [name, count] = record.split("\0")
+    if (name !== undefined && count !== undefined && name.startsWith(prefix)) counts.set(name.slice(prefix.length), Number(count))
+  }
+  return counts
+}

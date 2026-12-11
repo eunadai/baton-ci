@@ -8,6 +8,8 @@ export interface Tree {
   readonly files: (path: string) => ReadonlyArray<string>
   // Whether any code file has this identifier as a whole word.
   readonly mentions: (identifier: string) => boolean
+  // The non-blank lines of every tracked text file, by path.
+  readonly lines: () => ReadonlyMap<string, number>
 }
 
 export interface AddedLine {
