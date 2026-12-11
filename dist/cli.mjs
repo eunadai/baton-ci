@@ -146,15 +146,16 @@ var conventions = {
 };
 
 // src/checks/limits.ts
-var MEASURES = ["maxBytes", "maxLines"];
-var UNIT = { maxBytes: "bytes", maxLines: "lines" };
+var SUMS = ["maxBytes", "maxLines"];
+var MEASURES = [...SUMS, "maxFileLines"];
+var UNIT = { maxBytes: "bytes", maxLines: "lines", maxFileLines: "lines in one file" };
 var parseCaps = (value) => {
   if (value === void 0) return { caps: {} };
   if (typeof value !== "object" || value === null || Array.isArray(value)) return { error: "limits must be an object of paths" };
   for (const [path, caps] of Object.entries(value)) {
     if (typeof caps !== "object" || caps === null || Array.isArray(caps)) return { error: `limits.${path} must be an object` };
     for (const [key, cap] of Object.entries(caps)) {
-      if (!MEASURES.includes(key)) return { error: `limits.${path}: unknown measure "${key}", use ${MEASURES.join(" or ")}` };
+      if (!MEASURES.includes(key)) return { error: `limits.${path}: unknown measure "${key}", use ${MEASURES.join(", ")}` };
       if (!Number.isInteger(cap) || cap <= 0) return { error: `limits.${path}.${key} must be a positive integer` };
     }
   }
@@ -168,11 +169,21 @@ var measure = (tree, path) => {
   const files = tree.files(path);
   return files.length ? sizeOf(files.map((file) => tree.read(file) ?? "")) : void 0;
 };
+var codeUnder = (lines3, path) => {
+  const at = path.replace(/^\.\//, "").replace(/\/+$/, "") || ".";
+  return new Map([...lines3].flatMap(([file, { all }]) => (at === "." || file === at || file.startsWith(`${at}/`)) && languageOf(file)?.identifiers === true ? [[file, all]] : []));
+};
+var judgeFiles = (cap, now, before) => [...now].flatMap(([file, lines3]) => {
+  const was = before?.get(file);
+  if (lines3 <= cap || was !== void 0 && lines3 <= was) return [];
+  const from = was === void 0 ? "" : `, up from ${was}`;
+  return [{ file, message: `${file}: ${lines3} lines${from}, over the cap of ${cap} for one file. Split it by what it does, or take something out.` }];
+});
 var judge2 = (caps, sizes, base2) => {
   const findings2 = [];
   for (const [path, measures] of Object.entries(caps)) {
     const size = sizes.get(path);
-    for (const m of MEASURES) {
+    for (const m of SUMS) {
       const cap = measures[m];
       if (cap !== void 0 && size !== void 0 && size[m] > cap)
         findings2.push({ file: path, message: `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}. Take something out before adding.` });
@@ -183,8 +194,8 @@ var judge2 = (caps, sizes, base2) => {
       const from = measures[m];
       if (from === void 0) continue;
       const to = caps[path]?.[m];
-      if (to === void 0) findings2.push({ message: `${path}: the ${UNIT[m]} cap (${from}) was removed. Caps only go down.` });
-      else if (to > from) findings2.push({ message: `${path}: the ${UNIT[m]} cap went up from ${from} to ${to}. Caps only go down.` });
+      if (to === void 0) findings2.push({ message: `${path}: the cap on ${UNIT[m]} (${from}) was removed. Caps only go down.` });
+      else if (to > from) findings2.push({ message: `${path}: the cap on ${UNIT[m]} went up from ${from} to ${to}. Caps only go down.` });
     }
   }
   return findings2;
@@ -192,20 +203,30 @@ var judge2 = (caps, sizes, base2) => {
 var limits = {
   name: "limits",
   title: "Size caps",
-  run: ({ head: head2, config: config2, baseConfig: baseConfig2 }) => {
+  run: ({ head: head2, base: base2, config: config2, baseConfig: baseConfig2 }) => {
     const parsed = parseCaps(config2);
     if ("error" in parsed) return parsed;
     const parsedBase = parseCaps(baseConfig2);
     if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` };
     const { caps } = parsed;
-    const sizes = new Map(Object.keys(caps).flatMap((path) => {
-      const size = measure(head2, path);
+    const sizes = new Map(Object.entries(caps).flatMap(([path, measures]) => {
+      const size = SUMS.some((m) => measures[m] !== void 0) ? measure(head2, path) : void 0;
       return size ? [[path, size]] : [];
     }));
-    const rows = Object.entries(caps).flatMap(
-      ([path, measures]) => Object.entries(measures).map(([m, cap]) => ({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${cap} ${UNIT[m]}`] }))
-    );
-    return { findings: judge2(caps, sizes, parsedBase.caps), table: { header: ["Path", "Size", "Cap"], rows } };
+    const perFile = Object.values(caps).some((measures) => measures.maxFileLines !== void 0);
+    const [nowLines, beforeLines] = perFile ? [head2.lines(), base2?.lines()] : [/* @__PURE__ */ new Map(), void 0];
+    const findings2 = [...judge2(caps, sizes, parsedBase.caps)];
+    const rows = [];
+    for (const [path, measures] of Object.entries(caps)) {
+      for (const m of SUMS) if (measures[m] !== void 0) rows.push({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${measures[m]} ${UNIT[m]}`] });
+      const cap = measures.maxFileLines;
+      if (cap === void 0) continue;
+      const now = codeUnder(nowLines, path);
+      findings2.push(...judgeFiles(cap, now, beforeLines === void 0 ? void 0 : codeUnder(beforeLines, path)));
+      const largest = [...now].sort((a, b) => b[1] - a[1])[0];
+      rows.push({ cells: [path, largest === void 0 ? "no code" : `${largest[1]} in ${largest[0]}`, `${cap} ${UNIT.maxFileLines}`] });
+    }
+    return { findings: findings2, table: { header: ["Path", "Size", "Cap"], rows } };
   }
 };
 

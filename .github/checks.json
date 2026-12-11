@@ -1,7 +1,8 @@
 {
   "limits": {
     "src": {
-      "maxLines": 1500
+      "maxLines": 1500,
+      "maxFileLines": 150
     },
     "README.md": {
       "maxBytes": 8192

@@ -27,14 +27,14 @@ jobs:
 {
   "limits": {
     "WORKFLOW.md": { "maxBytes": 8192 },
-    "src": { "maxLines": 800 }
+    "src": { "maxLines": 800, "maxFileLines": 300 }
   }
 }
 ```
 
 ## Checks
 
-- **`limits`**: a cap per path, in bytes or non-blank lines summed over a folder. A change fails when a path goes over its cap, or when it raises or removes a cap of its base: caps only go down. A path that does not exist yet passes.
+- **`limits`**: a cap per path. `maxBytes` and `maxLines` are summed over a folder (non-blank lines), and `maxFileLines` is for each code file under the path, `.` being the whole repository. A change fails when a path goes over its cap, or when it raises or removes a cap of its base: caps only go down. A file already over the cap for one file may stay as it is or shrink, and fails only when it grows, so a repository can adopt the cap before every file fits. A renamed file counts as a new one. A path that does not exist yet passes.
 - **`conventions`**: reads only the lines a change adds.
   - A new identifier with a Portuguese word fails (`CartaoPagamento`). The words come from a short list of the ones common in code; words English shares (`data`, `total`, `base`) are left out, so English code never fails. A name the base's code already has passes: existing code is not renamed.
   - A comment that carries history fails: a date, a pull request or issue number, a commit, and the ticket prefixes and names the config lists.
