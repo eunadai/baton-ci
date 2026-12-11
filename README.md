@@ -43,7 +43,20 @@ jobs:
 
 On a pull request the checks read the result of merging the change into its base, so what passes is what lands. Callers trigger on `pull_request` and `push`. A first push has no base, and the diff-based checks pass.
 
-Next: `security` (vulnerable dependencies, secrets in the diff) and `tests` (the project's own typecheck, lint and tests).
+Next: `tests` (the project's own typecheck, lint and tests).
+
+## Security
+
+A second reusable workflow, with no rules of its own: it runs two existing tools, each pinned to a release and checked against that release's checksum.
+
+```yaml
+jobs:
+  security:
+    uses: eunadai/baton-ci/.github/workflows/security.yml@v1
+```
+
+- **`secrets`**: [gitleaks](https://github.com/gitleaks/gitleaks) on the commits of the change, with the secret redacted in the log. A false positive goes in the project's `.gitleaksignore`.
+- **`dependencies`**: [OSV-Scanner](https://github.com/google/osv-scanner) on the lockfiles. Any known vulnerability fails, old or new, so an advisory published today fails the next run. One that cannot be fixed yet goes in the project's `osv-scanner.toml`, with a reason and an expiry date.
 
 ## Architecture
 
