@@ -19,9 +19,8 @@ const mentions = (root: string, where: ReadonlyArray<string>) => (identifier: st
   }
 }
 
-// The lines of every tracked file that match a pattern, in one git call. Every file is read as text (`-a`), so
-// neither an attribute nor a stray byte can take a file out of the count. `git grep` exits 1 when nothing
-// matches, and any other failure is an error: an unread tree must never look like an empty one.
+// Every file is read as text (`-a`), so no attribute takes a file out of the count. `git grep` exits 1 when
+// nothing matches; any other failure is an error, since an unread tree must never look like an empty one.
 const count = (root: string, sha: string | undefined, pattern: string, files: ReadonlyArray<string>): ReadonlyMap<string, number> => {
   try {
     return parseCounts(git(root, ["grep", "-c", "-a", "-z", "-E", "-e", pattern, ...(sha === undefined ? [] : [sha]), "--", ...files]), sha === undefined ? "" : `${sha}:`)

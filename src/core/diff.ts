@@ -31,8 +31,8 @@ export const parseAdded = (diff: string): ReadonlyArray<AddedLine> => {
   return added
 }
 
-// `git grep -c -z` prints "path\0count\n" per file, and "commit:path\0count\n" when it reads a commit. A path
-// may hold a line break, so each record is read up to its NUL and then up to the end of its line.
+// `git grep -c -z` prints "path\0count\n" per file. A path may hold a line break, so each record is read up to
+// its NUL and then up to the end of its line.
 export const parseCounts = (output: string, prefix = ""): ReadonlyMap<string, number> => {
   const counts = new Map<string, number>()
   for (let at = 0; ; ) {

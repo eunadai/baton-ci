@@ -2,15 +2,11 @@ import type { Check, Finding, Lines } from "../core/check.js"
 import { matcher } from "../core/glob.js"
 import { languageOf } from "../core/source.js"
 
-// Two proportions over the whole repository as the change leaves it, both against the code lines of the logic
-// (the code files that are not tests): the lines of the test files, and the comment lines of the logic. Above
-// its cap, a proportion cannot go up: a change that takes tests or comments out always passes, and one that
-// adds them faster than the logic they serve does not. A cap only goes down.
+// Two proportions against the code lines of the logic (the code files that are not tests): the lines of the test
+// files, and the comment lines of the logic. Above its cap a proportion cannot go up, and a cap only goes down.
 
 export interface Rule {
-  // Globs counted in neither proportion: generated code, bundles.
   readonly ignore: ReadonlyArray<string>
-  // `files` are the globs of the test files. Every other code file is logic.
   readonly tests?: { readonly files: ReadonlyArray<string>; readonly max: number }
   readonly comments?: { readonly max: number }
 }
@@ -51,8 +47,7 @@ export const parseRule = (value: unknown): { readonly rule: Rule | undefined } |
   return { rule: { ignore, tests, comments } as Rule }
 }
 
-// Only code files count: a document is neither test nor logic. Both proportions share one whole, the code lines
-// of the logic, so taking tests out never moves the comments, and taking comments out never moves the tests.
+// One whole for both, so taking tests out never moves the comments, nor the other way around.
 export const weigh = (lines: ReadonlyMap<string, Lines>, rule: Rule): Readonly<Record<Measure, Proportion>> => {
   const isTest = matcher(rule.tests?.files ?? [])
   const ignored = matcher(rule.ignore)
@@ -94,8 +89,7 @@ export const ratio: Check = {
     if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` }
     const [rule, was] = [parsed.rule, parsedBase.rule]
     if (rule === undefined && was === undefined) return { error: "ratio needs a cap: tests, comments or both" }
-    // What counts as a test, and what is left out, is read from the base, so a change cannot pass by renaming
-    // what it measures.
+    // Read from the base, so a change cannot pass by renaming what it measures.
     const counted: Rule = { ignore: was?.ignore ?? rule?.ignore ?? [], tests: was?.tests ?? rule?.tests }
     const now = weigh(head.lines(), counted)
     const before = base === undefined ? undefined : weigh(base.lines(), counted)

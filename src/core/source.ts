@@ -20,9 +20,7 @@ const LANGUAGES: Readonly<Record<string, Language>> = {
 // Git pathspecs of the files whose names are identifiers.
 export const IDENTIFIER_FILES: ReadonlyArray<string> = Object.entries(LANGUAGES).filter(([, language]) => language.identifiers).map(([ext]) => `*.${ext}`)
 
-// Git pathspecs of the files of each comment style, and what a comment line looks like there, as a POSIX
-// extended regular expression: a line that starts with a comment marker. It is a reading with no parser, so a
-// line inside a block comment counts when it starts with "*", and a comment after code on the same line does not.
+// A comment line, with no parser: a line that starts with a comment marker, or with "*" inside a block comment.
 const styled = (comment: Language["comment"]) => Object.entries(LANGUAGES).filter(([, language]) => language.comment === comment).map(([ext]) => `:(icase)*.${ext}`)
 export const COMMENT_LINES: ReadonlyArray<{ readonly pattern: string; readonly files: ReadonlyArray<string> }> = [
   { pattern: "^[[:space:]]*(//|/\\*|\\*)", files: styled("//") },
