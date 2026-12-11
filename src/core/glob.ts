@@ -7,7 +7,7 @@ export const matcher = (globs: ReadonlyArray<string>): ((path: string) => boolea
       .split("**/")
       .map((part) => part.split("**").map((piece) => piece.split("*").map(escape).join("[^/]*")).join(".*"))
       .join("(?:.*/)?")
-    return new RegExp(`^${body}$`)
+    return new RegExp(`^${body}$`, "s")
   })
   return (path) => patterns.some((pattern) => pattern.test(path))
 }

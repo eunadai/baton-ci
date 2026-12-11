@@ -8,7 +8,7 @@ var escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 var matcher = (globs) => {
   const patterns = globs.map((glob) => {
     const body = glob.split("**/").map((part) => part.split("**").map((piece) => piece.split("*").map(escape).join("[^/]*")).join(".*")).join("(?:.*/)?");
-    return new RegExp(`^${body}$`);
+    return new RegExp(`^${body}$`, "s");
   });
   return (path) => patterns.some((pattern) => pattern.test(path));
 };
@@ -23,6 +23,11 @@ var LANGUAGES = {
   ...Object.fromEntries(["sh", "bash", "zsh", "yml", "yaml", "toml"].map((ext) => [ext, HASH_TEXT]))
 };
 var IDENTIFIER_FILES = Object.entries(LANGUAGES).filter(([, language]) => language.identifiers).map(([ext]) => `*.${ext}`);
+var styled = (comment) => Object.entries(LANGUAGES).filter(([, language]) => language.comment === comment).map(([ext]) => `:(icase)*.${ext}`);
+var COMMENT_LINES = [
+  { pattern: "^[[:space:]]*(//|/\\*|\\*)", files: styled("//") },
+  { pattern: "^[[:space:]]*#", files: styled("#") }
+];
 var languageOf = (path) => LANGUAGES[/\.([A-Za-z]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""];
 var splitLine = (text, language) => {
   const block = language.comment === "//";
@@ -77,7 +82,7 @@ var WORDS = new Set(
 var normalize = (text) => text.normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase();
 var wordsOf = (identifier) => (identifier.normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? []).map((word) => word.toLowerCase());
 var singulars = (word) => [word, word.replace(/s$/, ""), word.replace(/es$/, ""), word.replace(/oes$/, "ao"), word.replace(/ens$/, "em")];
-var portugueseWord = (identifier, extra, allowed) => wordsOf(identifier).find((word) => !allowed.has(word) && singulars(word).some((form) => !allowed.has(form) && (WORDS.has(form) || extra.has(form))));
+var portugueseWord = (identifier, extra2, allowed) => wordsOf(identifier).find((word) => !allowed.has(word) && singulars(word).some((form) => !allowed.has(form) && (WORDS.has(form) || extra2.has(form))));
 
 // src/checks/conventions.ts
 var KEYS = ["extraWords", "allowedWords", "ticketPrefixes", "names", "ignore"];
@@ -101,14 +106,14 @@ var historyRules = (config2) => [
   ...config2.names?.length ? [["a name", new RegExp(`(?<![\\p{L}\\p{N}_])(?:${anyOf(config2.names)})(?![\\p{L}\\p{N}_])`, "iu")]] : []
 ];
 var IDENTIFIER = /[\p{L}_$][\p{L}\p{N}_$]*/gu;
-var judge = (lines2, config2, known) => {
+var judge = (lines3, config2, known) => {
   const ignored = matcher(config2.ignore ?? []);
-  const extra = new Set((config2.extraWords ?? []).map(normalize));
+  const extra2 = new Set((config2.extraWords ?? []).map(normalize));
   const allowed = new Set((config2.allowedWords ?? []).map(normalize));
   const rules = historyRules(config2);
   const seen = /* @__PURE__ */ new Set();
   const findings2 = [];
-  for (const { file, line, text } of lines2) {
+  for (const { file, line, text } of lines3) {
     const language = languageOf(file);
     if (!language || ignored(file)) continue;
     const { code, comment } = splitLine(text, language);
@@ -120,7 +125,7 @@ var judge = (lines2, config2, known) => {
     for (const identifier of code.match(IDENTIFIER) ?? []) {
       if (seen.has(identifier)) continue;
       seen.add(identifier);
-      const word = portugueseWord(identifier, extra, allowed);
+      const word = portugueseWord(identifier, extra2, allowed);
       if (word && !known(identifier)) findings2.push({ file, line, message: `"${identifier}" has the Portuguese word "${word}". New identifiers are in English.` });
     }
   }
@@ -204,8 +209,91 @@ var limits = {
   }
 };
 
+// src/checks/ratio.ts
+var MEASURES2 = {
+  tests: { title: "Tests per logic", part: "Tests", whole: "logic", keep: "A test stays only if its failure would find a bug: take tests out, or prove the same with fewer." },
+  comments: { title: "Comments per logic", part: "Comments", whole: "logic", keep: "A comment stays only if it says a why the code cannot show: take comments out, or let the code say it." }
+};
+var isGlobs = (value) => Array.isArray(value) && value.every((glob) => typeof glob === "string");
+var isCap = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var extra = (value, known) => Object.keys(value).find((key) => !known.includes(key));
+var parseRule = (value) => {
+  if (value === void 0) return { rule: void 0 };
+  if (!isObject(value)) return { error: "ratio must be an object" };
+  const { ignore = [], tests, comments } = value;
+  const unknown = extra(value, ["ignore", "tests", "comments"]);
+  if (unknown !== void 0) return { error: `ratio: unknown key "${unknown}", use tests, comments or ignore` };
+  if (!isGlobs(ignore)) return { error: "ratio.ignore must be a list of globs" };
+  if (tests === void 0 && comments === void 0) return { error: "ratio needs a cap: tests, comments or both" };
+  if (tests !== void 0) {
+    if (!isObject(tests) || extra(tests, ["files", "max"]) !== void 0) return { error: "ratio.tests must be an object with files and max" };
+    if (!isGlobs(tests.files) || tests.files.length === 0) return { error: "ratio.tests.files must list the globs of the test files" };
+    if (!isCap(tests.max)) return { error: "ratio.tests.max must be a number, zero or more" };
+  }
+  if (comments !== void 0) {
+    if (!isObject(comments) || extra(comments, ["max"]) !== void 0) return { error: "ratio.comments must be an object with max" };
+    if (!isCap(comments.max)) return { error: "ratio.comments.max must be a number, zero or more" };
+  }
+  return { rule: { ignore, tests, comments } };
+};
+var weigh = (lines3, rule) => {
+  const isTest = matcher(rule.tests?.files ?? []);
+  const ignored = matcher(rule.ignore);
+  let [tests, comments, logic] = [0, 0, 0];
+  for (const [path, file] of lines3) {
+    if (ignored(path) || languageOf(path)?.identifiers !== true) continue;
+    if (isTest(path)) tests += file.all;
+    else [comments, logic] = [comments + file.comments, logic + file.all - file.comments];
+  }
+  return { tests: { part: tests, whole: logic }, comments: { part: comments, whole: logic } };
+};
+var over = ({ part, whole }, max) => part > max * whole;
+var higher = (now, before) => {
+  const [left, right] = [BigInt(now.part) * BigInt(before.whole), BigInt(before.part) * BigInt(now.whole)];
+  return left === right ? now.whole === 0 && before.whole === 0 && now.part > before.part : left > right;
+};
+var shown = ({ part, whole }) => `${whole === 0 ? part === 0 ? "0" : "all of it" : (part / whole).toFixed(3)} (${part} over ${whole})`;
+var judge3 = (measure2, now, before, max, baseMax) => {
+  const { title: title2, part, whole, keep } = MEASURES2[measure2];
+  const findings2 = [];
+  if (over(now, max) && (before === void 0 || higher(now, before))) {
+    const from = before === void 0 ? "" : `, up from ${shown(before)}`;
+    findings2.push({ message: `${part} are ${shown(now)} lines per line of ${whole}${from}, over the cap of ${max}. ${keep}` });
+  }
+  if (baseMax !== void 0 && max > baseMax) findings2.push({ message: `${title2}: the cap went up from ${baseMax} to ${max}. Caps only go down.` });
+  return findings2;
+};
+var ratio = {
+  name: "ratio",
+  title: "Proportions",
+  run: ({ head: head2, base: base2, config: config2, baseConfig: baseConfig2 }) => {
+    const parsed = parseRule(config2);
+    if ("error" in parsed) return parsed;
+    const parsedBase = parseRule(baseConfig2);
+    if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` };
+    const [rule, was] = [parsed.rule, parsedBase.rule];
+    if (rule === void 0 && was === void 0) return { error: "ratio needs a cap: tests, comments or both" };
+    const counted = { ignore: was?.ignore ?? rule?.ignore ?? [], tests: was?.tests ?? rule?.tests };
+    const now = weigh(head2.lines(), counted);
+    const before = base2 === void 0 ? void 0 : weigh(base2.lines(), counted);
+    const findings2 = [];
+    const rows = [];
+    for (const measure2 of ["tests", "comments"]) {
+      const [max, baseMax] = [rule?.[measure2]?.max, was?.[measure2]?.max];
+      if (max === void 0) {
+        if (baseMax !== void 0) findings2.push({ message: `${MEASURES2[measure2].title}: the cap (${baseMax}) was removed. Caps only go down.` });
+        continue;
+      }
+      findings2.push(...judge3(measure2, now[measure2], before?.[measure2], max, baseMax));
+      rows.push({ cells: [MEASURES2[measure2].title, shown(now[measure2]), before === void 0 ? "" : shown(before[measure2]), String(max)] });
+    }
+    return { findings: findings2, table: { header: ["", "After this change", "Before", "Cap"], rows } };
+  }
+};
+
 // src/checks/index.ts
-var CHECKS = [limits, conventions];
+var CHECKS = [limits, conventions, ratio];
 
 // src/core/config.ts
 var CONFIG_PATH = ".github/checks.json";
@@ -256,6 +344,17 @@ var parseAdded = (diff) => {
   }
   return added;
 };
+var parseCounts = (output, prefix = "") => {
+  const counts = /* @__PURE__ */ new Map();
+  for (let at = 0; ; ) {
+    const nul = output.indexOf("\0", at);
+    const end = nul < 0 ? -1 : output.indexOf("\n", nul);
+    if (end < 0) return counts;
+    const name2 = output.slice(at, nul);
+    if (name2.startsWith(prefix)) counts.set(name2.slice(prefix.length), Number(output.slice(nul + 1, end)));
+    at = end + 1;
+  }
+};
 
 // src/core/trees.ts
 var git = (root, args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 });
@@ -266,6 +365,18 @@ var mentions = (root, where) => (identifier) => {
   } catch {
     return false;
   }
+};
+var count = (root, sha2, pattern, files) => {
+  try {
+    return parseCounts(git(root, ["grep", "-c", "-a", "-z", "-E", "-e", pattern, ...sha2 === void 0 ? [] : [sha2], "--", ...files]), sha2 === void 0 ? "" : `${sha2}:`);
+  } catch (error) {
+    if (error.status === 1) return /* @__PURE__ */ new Map();
+    throw error;
+  }
+};
+var lines = (root, sha2) => () => {
+  const comments = new Map(COMMENT_LINES.flatMap(({ pattern, files }) => [...count(root, sha2, pattern, files)]));
+  return new Map([...count(root, sha2, "[^[:space:]]", [])].map(([path, all]) => [path, { all, comments: Math.min(all, comments.get(path) ?? 0) }]));
 };
 var workingTree = (root) => {
   const files = (path) => {
@@ -279,7 +390,8 @@ var workingTree = (root) => {
       return existsSync(full) && statSync(full).isFile() ? readFileSync(full, "utf8") : void 0;
     },
     files,
-    mentions: mentions(root, [])
+    mentions: mentions(root, []),
+    lines: lines(root)
   };
 };
 var commitTree = (root, sha2) => {
@@ -293,7 +405,8 @@ var commitTree = (root, sha2) => {
       }
     },
     files: (path) => git(root, ["ls-tree", "-r", "--name-only", sha2, "--", path]).split("\n").filter(Boolean),
-    mentions: mentions(root, [sha2])
+    mentions: mentions(root, [sha2]),
+    lines: lines(root, sha2)
   };
 };
 var addedSince = (root, sha2) => parseAdded(git(root, ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", sha2, "--"]));
@@ -329,10 +442,10 @@ var result = run(context);
 if ("error" in result) fail(title, result.error);
 var { findings, table } = result;
 for (const f of findings) console.log(annotate(title, f));
-var lines = [`## ${title}`, ""];
-if (table) lines.push(`| ${table.header.join(" | ")} |`, `|${table.header.map(() => "---").join("|")}|`, ...table.rows.map((r) => `| ${r.cells.join(" | ")} |`), "");
-lines.push(findings.length ? findings.map((f) => `- ${f.message}`).join("\n") : "Nothing to fix.", "");
-var summary = lines.join("\n");
+var lines2 = [`## ${title}`, ""];
+if (table) lines2.push(`| ${table.header.join(" | ")} |`, `|${table.header.map(() => "---").join("|")}|`, ...table.rows.map((r) => `| ${r.cells.join(" | ")} |`), "");
+lines2.push(findings.length ? findings.map((f) => `- ${f.message}`).join("\n") : "Nothing to fix.", "");
+var summary = lines2.join("\n");
 console.log(summary);
 if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
 process.exitCode = findings.length ? 1 : 0;

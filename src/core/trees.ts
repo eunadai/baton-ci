@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import type { AddedLine, Tree } from "./check.js"
-import { parseAdded } from "./diff.js"
-import { IDENTIFIER_FILES } from "./source.js"
+import type { AddedLine, Lines, Tree } from "./check.js"
+import { parseAdded, parseCounts } from "./diff.js"
+import { COMMENT_LINES, IDENTIFIER_FILES } from "./source.js"
 
 const git = (root: string, args: ReadonlyArray<string>): string =>
   execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 })
@@ -19,6 +19,22 @@ const mentions = (root: string, where: ReadonlyArray<string>) => (identifier: st
   }
 }
 
+// Every file is read as text (`-a`), so no attribute takes a file out of the count. `git grep` exits 1 when
+// nothing matches; any other failure is an error, since an unread tree must never look like an empty one.
+const count = (root: string, sha: string | undefined, pattern: string, files: ReadonlyArray<string>): ReadonlyMap<string, number> => {
+  try {
+    return parseCounts(git(root, ["grep", "-c", "-a", "-z", "-E", "-e", pattern, ...(sha === undefined ? [] : [sha]), "--", ...files]), sha === undefined ? "" : `${sha}:`)
+  } catch (error) {
+    if ((error as { status?: unknown }).status === 1) return new Map()
+    throw error
+  }
+}
+
+const lines = (root: string, sha?: string) => (): ReadonlyMap<string, Lines> => {
+  const comments = new Map(COMMENT_LINES.flatMap(({ pattern, files }) => [...count(root, sha, pattern, files)]))
+  return new Map([...count(root, sha, "[^[:space:]]", [])].map(([path, all]) => [path, { all, comments: Math.min(all, comments.get(path) ?? 0) }]))
+}
+
 export const workingTree = (root: string): Tree => {
   const files = (path: string): ReadonlyArray<string> => {
     const full = join(root, path)
@@ -32,6 +48,7 @@ export const workingTree = (root: string): Tree => {
     },
     files,
     mentions: mentions(root, []),
+    lines: lines(root),
   }
 }
 
@@ -48,6 +65,7 @@ export const commitTree = (root: string, sha: string): Tree => {
     },
     files: (path) => git(root, ["ls-tree", "-r", "--name-only", sha, "--", path]).split("\n").filter(Boolean),
     mentions: mentions(root, [sha]),
+    lines: lines(root, sha),
   }
 }
 

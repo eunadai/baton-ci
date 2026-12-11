@@ -37,6 +37,8 @@ jobs:
         run: node dist/cli.mjs conventions
       - name: limits
         run: node dist/cli.mjs limits
+      - name: ratio
+        run: node dist/cli.mjs ratio
 
   security:
     uses: ./.github/workflows/security.yml
