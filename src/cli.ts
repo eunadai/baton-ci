@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs"
 import { CHECKS } from "./checks/index.js"
 import type { Context, Finding, Result, Tree } from "./core/check.js"
 import { CONFIG_PATH, isError, sectionOf } from "./core/config.js"
-import { addedSince, commitTree, startOf, workingTree } from "./core/trees.js"
+import { addedSince, commitTree, workingTree } from "./core/trees.js"
 
 // The only file that reads the process: arguments, environment, exit code. Run from the checked-out project root.
 const env = process.env
@@ -25,12 +25,9 @@ const head = workingTree(".")
 // A first push has no "before" commit: GitHub sends zeros.
 const sha = env.BASE_SHA ?? ""
 let base: Tree | undefined
-let start = ""
 if (sha !== "" && !/^0+$/.test(sha)) {
   try {
-    commitTree(".", sha)
-    start = startOf(".", sha)
-    base = commitTree(".", start)
+    base = commitTree(".", sha)
   } catch {
     fail(title, `the base commit ${sha} is not in the checkout; check out with fetch-depth: 0`)
   }
@@ -41,7 +38,7 @@ if (isError(config)) fail(title, config.error)
 const baseConfig = base ? sectionOf(base.read(CONFIG_PATH), name) : undefined
 if (isError(baseConfig)) fail(title, `base ${baseConfig.error}`)
 
-const context: Context = { head, base, added: () => (base ? addedSince(".", start) : []), config, baseConfig }
+const context: Context = { head, base, added: () => (base ? addedSince(".", sha) : []), config, baseConfig }
 const result = run(context)
 if ("error" in result) fail(title, result.error)
 const { findings, table } = result as Result

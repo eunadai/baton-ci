@@ -70,4 +70,5 @@ it("judges with the base's config, not the head's", () => {
     conventions.run({ head: empty, base, added: () => [{ file: "a.ts", line: 1, text: "const pedido = 1" }], config: { ignore: ["**"] }, baseConfig: undefined })
   expect(run(empty)).toEqual({ findings: [{ file: "a.ts", line: 1, message: portuguese("pedido", "pedido") }] })
   expect(run(undefined)).toEqual({ findings: [] })
+  expect(conventions.run({ head: empty, base: empty, added: () => [], config: { ignore: "src/**" }, baseConfig: undefined })).toEqual({ error: "conventions.ignore must be a list of words" })
 })

@@ -63,10 +63,13 @@ export const judge = (lines: ReadonlyArray<AddedLine>, config: Config, known: (i
 export const conventions: Check = {
   name: "conventions",
   title: "Conventions",
-  // The config comes from the base, so a change cannot loosen the rule it is judged by.
+  // The config comes from the base, so a change cannot loosen the rule it is judged by. The head's is still
+  // checked: an invalid one that got in would fail every later change, the one that fixes it included.
   run: ({ base, added, config, baseConfig }) => {
-    const parsed = parseConfig(base ? baseConfig : config)
-    if ("error" in parsed) return parsed
+    const head = parseConfig(config)
+    if ("error" in head) return head
+    const parsed = base ? parseConfig(baseConfig) : head
+    if ("error" in parsed) return { error: `base config: ${parsed.error}` }
     return { findings: judge(added(), parsed.config, (identifier) => base?.mentions(identifier) ?? false) }
   },
 }

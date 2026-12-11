@@ -17,6 +17,9 @@ const LANGUAGES: Readonly<Record<string, Language>> = {
   ...Object.fromEntries(["sh", "bash", "zsh", "yml", "yaml", "toml"].map((ext) => [ext, HASH_TEXT])),
 }
 
+// Git pathspecs of the files whose names are identifiers.
+export const IDENTIFIER_FILES: ReadonlyArray<string> = Object.entries(LANGUAGES).filter(([, language]) => language.identifiers).map(([ext]) => `*.${ext}`)
+
 export const languageOf = (path: string): Language | undefined => LANGUAGES[/\.([A-Za-z]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""]
 
 // The code comes back without the contents of its strings, so text in a string is never taken for a name.

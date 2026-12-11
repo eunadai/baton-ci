@@ -24,7 +24,7 @@ it("parseAdded gives each added line its file and line number", () => {
     "-y",
     "diff --git a/new file.py b/new file.py",
     "--- /dev/null",
-    "+++ b/new file.py",
+    "+++ b/new file.py\t",
     "@@ -0,0 +1 @@",
     "+first",
     "Binary files a/i.png and b/i.png differ",

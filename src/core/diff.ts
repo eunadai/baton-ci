@@ -1,6 +1,6 @@
 import type { AddedLine } from "./check.js"
 
-// Reads `git diff --unified=0` with the a/ and b/ prefixes. Lines are counted by the hunk header, so an added
+// Reads `git diff --unified=0` with the a/ and b/ prefixes. Git ends a path that has a space with a tab. Lines are counted by the hunk header, so an added
 // line whose own text starts with "++" or "@@" is not taken for a header.
 export const parseAdded = (diff: string): ReadonlyArray<AddedLine> => {
   const added: Array<AddedLine> = []
@@ -18,7 +18,7 @@ export const parseAdded = (diff: string): ReadonlyArray<AddedLine> => {
       continue
     }
     if (text.startsWith("+++ ")) {
-      file = text === "+++ /dev/null" ? undefined : text.slice(4).replace(/^"?b\//, "").replace(/"$/, "")
+      file = text === "+++ /dev/null" ? undefined : text.slice(4).replace(/\t$/, "").replace(/^"?b\//, "").replace(/"$/, "")
       continue
     }
     const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text)

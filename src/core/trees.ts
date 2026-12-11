@@ -3,14 +3,16 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import type { AddedLine, Tree } from "./check.js"
 import { parseAdded } from "./diff.js"
+import { IDENTIFIER_FILES } from "./source.js"
 
 const git = (root: string, args: ReadonlyArray<string>): string =>
   execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 })
 
-// `git grep -q` exits 1 when nothing matches.
+// Only in code: a mention in a document does not make a name an existing identifier. `git grep -q` exits 1 when
+// nothing matches.
 const mentions = (root: string, where: ReadonlyArray<string>) => (identifier: string): boolean => {
   try {
-    git(root, ["grep", "-q", "-w", "-F", "-e", identifier, ...where])
+    git(root, ["grep", "-q", "-w", "-F", "-e", identifier, ...where, "--", ...IDENTIFIER_FILES])
     return true
   } catch {
     return false
@@ -46,15 +48,6 @@ export const commitTree = (root: string, sha: string): Tree => {
     },
     files: (path) => git(root, ["ls-tree", "-r", "--name-only", sha, "--", path]).split("\n").filter(Boolean),
     mentions: mentions(root, [sha]),
-  }
-}
-
-// Where the change started: the commit it shares with the base, or the base itself when they share none.
-export const startOf = (root: string, sha: string): string => {
-  try {
-    return git(root, ["merge-base", sha, "HEAD"]).trim()
-  } catch {
-    return sha
   }
 }
 

@@ -34,14 +34,14 @@ jobs:
 
 ## Checks
 
-- **`limits`**: a cap per path, in bytes or non-blank lines summed over a folder. A change fails when a path goes over its cap, or when it raises or removes a cap it started with: caps only go down. A path that does not exist yet passes.
+- **`limits`**: a cap per path, in bytes or non-blank lines summed over a folder. A change fails when a path goes over its cap, or when it raises or removes a cap of its base: caps only go down. A path that does not exist yet passes.
 - **`conventions`**: reads only the lines a change adds.
-  - A new identifier with a Portuguese word fails (`CartaoPagamento`). The words come from a short list of the ones common in code; words English shares (`data`, `total`, `base`) are left out, so English code never fails. A name the base already has passes: existing code is not renamed.
+  - A new identifier with a Portuguese word fails (`CartaoPagamento`). The words come from a short list of the ones common in code; words English shares (`data`, `total`, `base`) are left out, so English code never fails. A name the base's code already has passes: existing code is not renamed.
   - A comment that carries history fails: a date, a pull request or issue number, a commit, and the ticket prefixes and names the config lists.
   - It reads line by line, with no parser: text in strings is skipped, and the inner lines of a multi-line string or comment are read as code.
   - Config, taken from the base so a change cannot loosen its own rule: `extraWords`, `allowedWords`, `ticketPrefixes`, `names` and `ignore` (globs).
 
-"The base" is the commit the change started from. A first push has none, and the diff-based checks pass.
+On a pull request the checks read the result of merging the change into its base, so what passes is what lands. Callers trigger on `pull_request` and `push`. A first push has no base, and the diff-based checks pass.
 
 Next: `security` (vulnerable dependencies, secrets in the diff) and `tests` (the project's own typecheck, lint and tests).
 

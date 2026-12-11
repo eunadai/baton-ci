@@ -22,6 +22,7 @@ var LANGUAGES = {
   ...Object.fromEntries(["py", "rb"].map((ext) => [ext, HASH])),
   ...Object.fromEntries(["sh", "bash", "zsh", "yml", "yaml", "toml"].map((ext) => [ext, HASH_TEXT]))
 };
+var IDENTIFIER_FILES = Object.entries(LANGUAGES).filter(([, language]) => language.identifiers).map(([ext]) => `*.${ext}`);
 var languageOf = (path) => LANGUAGES[/\.([A-Za-z]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""];
 var splitLine = (text, language) => {
   const block = language.comment === "//";
@@ -128,10 +129,13 @@ var judge = (lines2, config2, known) => {
 var conventions = {
   name: "conventions",
   title: "Conventions",
-  // The config comes from the base, so a change cannot loosen the rule it is judged by.
+  // The config comes from the base, so a change cannot loosen the rule it is judged by. The head's is still
+  // checked: an invalid one that got in would fail every later change, the one that fixes it included.
   run: ({ base: base2, added, config: config2, baseConfig: baseConfig2 }) => {
-    const parsed = parseConfig(base2 ? baseConfig2 : config2);
-    if ("error" in parsed) return parsed;
+    const head2 = parseConfig(config2);
+    if ("error" in head2) return head2;
+    const parsed = base2 ? parseConfig(baseConfig2) : head2;
+    if ("error" in parsed) return { error: `base config: ${parsed.error}` };
     return { findings: judge(added(), parsed.config, (identifier) => base2?.mentions(identifier) ?? false) };
   }
 };
@@ -240,7 +244,7 @@ var parseAdded = (diff) => {
       continue;
     }
     if (text.startsWith("+++ ")) {
-      file = text === "+++ /dev/null" ? void 0 : text.slice(4).replace(/^"?b\//, "").replace(/"$/, "");
+      file = text === "+++ /dev/null" ? void 0 : text.slice(4).replace(/\t$/, "").replace(/^"?b\//, "").replace(/"$/, "");
       continue;
     }
     const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
@@ -257,7 +261,7 @@ var parseAdded = (diff) => {
 var git = (root, args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 });
 var mentions = (root, where) => (identifier) => {
   try {
-    git(root, ["grep", "-q", "-w", "-F", "-e", identifier, ...where]);
+    git(root, ["grep", "-q", "-w", "-F", "-e", identifier, ...where, "--", ...IDENTIFIER_FILES]);
     return true;
   } catch {
     return false;
@@ -292,13 +296,6 @@ var commitTree = (root, sha2) => {
     mentions: mentions(root, [sha2])
   };
 };
-var startOf = (root, sha2) => {
-  try {
-    return git(root, ["merge-base", sha2, "HEAD"]).trim();
-  } catch {
-    return sha2;
-  }
-};
 var addedSince = (root, sha2) => parseAdded(git(root, ["-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", sha2, "--"]));
 
 // src/cli.ts
@@ -316,12 +313,9 @@ var { title, run } = check;
 var head = workingTree(".");
 var sha = env.BASE_SHA ?? "";
 var base;
-var start = "";
 if (sha !== "" && !/^0+$/.test(sha)) {
   try {
-    commitTree(".", sha);
-    start = startOf(".", sha);
-    base = commitTree(".", start);
+    base = commitTree(".", sha);
   } catch {
     fail(title, `the base commit ${sha} is not in the checkout; check out with fetch-depth: 0`);
   }
@@ -330,7 +324,7 @@ var config = sectionOf(head.read(CONFIG_PATH), name);
 if (isError(config)) fail(title, config.error);
 var baseConfig = base ? sectionOf(base.read(CONFIG_PATH), name) : void 0;
 if (isError(baseConfig)) fail(title, `base ${baseConfig.error}`);
-var context = { head, base, added: () => base ? addedSince(".", start) : [], config, baseConfig };
+var context = { head, base, added: () => base ? addedSince(".", sha) : [], config, baseConfig };
 var result = run(context);
 if ("error" in result) fail(title, result.error);
 var { findings, table } = result;

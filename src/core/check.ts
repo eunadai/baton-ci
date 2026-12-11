@@ -6,7 +6,7 @@ export interface Tree {
   readonly read: (path: string) => string | undefined
   // Every file under a path (the path itself when it is a file); empty when it does not exist.
   readonly files: (path: string) => ReadonlyArray<string>
-  // Whether any file has this identifier as a whole word.
+  // Whether any code file has this identifier as a whole word.
   readonly mentions: (identifier: string) => boolean
 }
 
@@ -18,7 +18,7 @@ export interface AddedLine {
 
 export interface Context {
   readonly head: Tree
-  // The commit the change started from. undefined on a first push, when there is nothing to compare with.
+  // The commit the change lands on. undefined on a first push, when there is nothing to compare with.
   readonly base: Tree | undefined
   // The lines the change adds since the base; empty without a base.
   readonly added: () => ReadonlyArray<AddedLine>

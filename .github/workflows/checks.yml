@@ -23,12 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # The head with history, so the check can read the base commit through git.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # On a pull request the checkout is GitHub's merge commit, so the check reads what would land, and the
+      # first parent is the base it lands on.
+      - name: base
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo "BASE_SHA=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"; else echo "BASE_SHA=$BEFORE" >> "$GITHUB_ENV"; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: eunadai/baton-ci
@@ -40,6 +45,4 @@ jobs:
         with:
           node-version: 26.13.1
       - name: ${{ matrix.check }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node .baton-ci/dist/cli.mjs "${{ matrix.check }}"
