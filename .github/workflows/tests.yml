@@ -1,0 +1,34 @@
+# Reusable. The caller grants contents: read.
+name: tests
+
+on:
+  workflow_call:
+    inputs:
+      scripts:
+        description: JSON list of the project's npm scripts to run, one job each
+        type: string
+        default: '["test"]'
+
+jobs:
+  script:
+    strategy:
+      fail-fast: false
+      matrix:
+        script: ${{ fromJSON(inputs.scripts) }}
+    name: ${{ matrix.script }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Full history, since a script may compare against git (a stale bundle, a diff).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      # A missing script fails, whatever the project's .npmrc says, and a name is never read as an npm option.
+      - env:
+          SCRIPT: ${{ matrix.script }}
+        run: npm run --no-if-present -- "$SCRIPT"

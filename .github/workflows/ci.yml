@@ -9,7 +9,13 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  tests:
+    uses: ./.github/workflows/tests.yml
+    with:
+      scripts: '["typecheck", "test", "check:dist"]'
+
+  # This repo's own rules, from the committed bundle, which check:dist proves fresh.
+  self:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -20,10 +26,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run check:dist
       # On a pull request the checkout is GitHub's merge commit, so the check reads what would land, and the
       # first parent is the base it lands on.
       - name: base
@@ -33,7 +35,6 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo "BASE_SHA=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"; else echo "BASE_SHA=$BEFORE" >> "$GITHUB_ENV"; fi
       - name: conventions
         run: node dist/cli.mjs conventions
-      # This repo's own caps, with the bundle just checked against src/.
       - name: limits
         run: node dist/cli.mjs limits
 
