@@ -51,6 +51,10 @@ Next: `conventions` (English identifiers, comments without tickets or dates), `s
 
 A test stays only if its failure means a bug. Here that is the pure rules, as tables (one row per case), and the config contract callers rely on. No test per file, per screen or per implementation detail.
 
+## Nothing private
+
+This repo is public and generic. The `private` workflow fails when a file path, a file, a commit of the change (author, message and every line it adds) or the PR text carries an email address (other than GitHub's noreply ones), a local path, a Linear link or the name of something private. The private names live in the `PRIVATE_NAMES` secret, one per line, so they are never published; the log says where, never which name. The guard runs from the base branch and only reads the change, so a change cannot alter the guard or reach the secret. Locally: `npm run check:private` with the list in `~/.baton/private-names.txt`.
+
 ## Develop
 
 ```sh

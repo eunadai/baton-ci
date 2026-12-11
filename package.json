@@ -6,7 +6,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "node build.mjs",
-    "check:dist": "npm run build && git diff --exit-code dist/"
+    "check:dist": "npm run build && git diff --exit-code dist/",
+    "check:private": "node scripts/nothing-private.mjs"
   },
   "devDependencies": {
     "@types/node": "26.6.6",
