@@ -1,0 +1,46 @@
+# Reusable. The caller grants contents: read.
+name: tests-python
+
+on:
+  workflow_call:
+    inputs:
+      commands:
+        description: JSON list of the project's commands to run in its uv environment, one job each
+        type: string
+        default: '["pytest"]'
+      directory:
+        description: Folder of the Python project, the one with pyproject.toml and uv.lock
+        type: string
+        default: .
+
+jobs:
+  command:
+    strategy:
+      fail-fast: false
+      matrix:
+        command: ${{ fromJSON(inputs.commands) }}
+    name: ${{ matrix.command }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.directory }}
+    steps:
+      # Full history, since a command may compare against git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          working-directory: ${{ inputs.directory }}
+          enable-cache: false
+      # The lockfile as committed: one that no longer matches pyproject.toml fails instead of being rewritten.
+      - run: uv sync --locked
+      # A program and its arguments, split on spaces and run with no shell, so a command that does not exist
+      # fails and nothing in it is read as an option of uv.
+      - env:
+          COMMAND: ${{ matrix.command }}
+        run: |
+          read -ra words <<<"$COMMAND"
+          uv run --no-sync -- "${words[@]:?The command is empty.}"

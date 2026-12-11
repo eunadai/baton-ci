@@ -1,0 +1,5 @@
+# The smallest project the tests-python workflow can run, for this repo's own CI.
+[project]
+name = "fixture"
+version = "0.0.0"
+requires-python = ">=3.12"

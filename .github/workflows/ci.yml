@@ -40,5 +40,12 @@ jobs:
       - name: ratio
         run: node dist/cli.mjs ratio
 
+  # The Python workflow, on the smallest project there is.
+  python:
+    uses: ./.github/workflows/tests-python.yml
+    with:
+      commands: '["python -c pass"]'
+      directory: test/fixtures/python
+
   security:
     uses: ./.github/workflows/security.yml

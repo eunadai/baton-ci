@@ -74,6 +74,15 @@ jobs:
       scripts: '["typecheck", "test"]'
 ```
 
+A fourth does the same for a Python project managed by uv: `uv sync --locked`, then each command in the project's environment, one job each. The project needs a `pyproject.toml` and a `uv.lock` in `directory` (the root by default). A command is a program and its arguments, run with no shell.
+
+```yaml
+  python:
+    uses: eunadai/baton-ci/.github/workflows/tests-python.yml@v1
+    with:
+      commands: '["ruff check .", "pytest"]'
+```
+
 ## Architecture
 
 - **A check is a pure function.** It gets two trees (the head and the base), the lines the change adds and its section of the config, and returns findings. It never reads the disk, git or the environment, so a table test covers it whole. `src/core/check.ts` holds the contract.
