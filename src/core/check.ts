@@ -1,17 +1,28 @@
-// What every check gets and returns. A check is a pure function over two trees: it never reads the disk or git itself.
+// What every check gets and returns. A check is a pure function over two trees and the lines the change adds:
+// it never reads the disk or git itself.
 
 export interface Tree {
   // undefined when the path is not a file in this tree.
   readonly read: (path: string) => string | undefined
   // Every file under a path (the path itself when it is a file); empty when it does not exist.
   readonly files: (path: string) => ReadonlyArray<string>
+  // Whether any file has this identifier as a whole word.
+  readonly mentions: (identifier: string) => boolean
+}
+
+export interface AddedLine {
+  readonly file: string
+  readonly line: number
+  readonly text: string
 }
 
 export interface Context {
   readonly head: Tree
-  // undefined on a first push, when there is no base to compare with.
+  // The commit the change started from. undefined on a first push, when there is nothing to compare with.
   readonly base: Tree | undefined
-  // This check's section of the config, from the base when the check reads it there, else from the head.
+  // The lines the change adds since the base; empty without a base.
+  readonly added: () => ReadonlyArray<AddedLine>
+  // This check's section of the config, in the head and in the base.
   readonly config: unknown
   readonly baseConfig: unknown
 }

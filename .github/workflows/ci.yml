@@ -24,6 +24,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run check:dist
+      - name: conventions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node dist/cli.mjs conventions
       # This repo's own caps, with the bundle just checked against src/.
       - name: limits
         env:

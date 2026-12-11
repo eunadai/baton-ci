@@ -1,6 +1,15 @@
 {
   "limits": {
-    "src": { "maxLines": 1500 },
-    "README.md": { "maxBytes": 8192 }
+    "src": {
+      "maxLines": 1500
+    },
+    "README.md": {
+      "maxBytes": 8192
+    }
+  },
+  "conventions": {
+    "ignore": [
+      "dist/**"
+    ]
   }
 }
