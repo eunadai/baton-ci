@@ -169,7 +169,10 @@ var measure = (tree, path) => {
   const files = tree.files(path);
   return files.length ? sizeOf(files.map((file) => tree.read(file) ?? "")) : void 0;
 };
-var codeUnder = (lines3, path) => new Map([...lines3].flatMap(([file, { all }]) => (path === "." || file === path || file.startsWith(`${path}/`)) && languageOf(file)?.identifiers === true ? [[file, all]] : []));
+var codeUnder = (lines3, path) => {
+  const at = path.replace(/^\.\//, "").replace(/\/+$/, "") || ".";
+  return new Map([...lines3].flatMap(([file, { all }]) => (at === "." || file === at || file.startsWith(`${at}/`)) && languageOf(file)?.identifiers === true ? [[file, all]] : []));
+};
 var judgeFiles = (cap, now, before) => [...now].flatMap(([file, lines3]) => {
   const was = before?.get(file);
   if (lines3 <= cap || was !== void 0 && lines3 <= was) return [];
@@ -206,20 +209,22 @@ var limits = {
     const parsedBase = parseCaps(baseConfig2);
     if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` };
     const { caps } = parsed;
-    const sizes = new Map(Object.keys(caps).flatMap((path) => {
-      const size = measure(head2, path);
+    const sizes = new Map(Object.entries(caps).flatMap(([path, measures]) => {
+      const size = SUMS.some((m) => measures[m] !== void 0) ? measure(head2, path) : void 0;
       return size ? [[path, size]] : [];
     }));
+    const perFile = Object.values(caps).some((measures) => measures.maxFileLines !== void 0);
+    const [nowLines, beforeLines] = perFile ? [head2.lines(), base2?.lines()] : [/* @__PURE__ */ new Map(), void 0];
     const findings2 = [...judge2(caps, sizes, parsedBase.caps)];
     const rows = [];
     for (const [path, measures] of Object.entries(caps)) {
       for (const m of SUMS) if (measures[m] !== void 0) rows.push({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${measures[m]} ${UNIT[m]}`] });
       const cap = measures.maxFileLines;
       if (cap === void 0) continue;
-      const now = codeUnder(head2.lines(), path);
-      findings2.push(...judgeFiles(cap, now, base2 === void 0 ? void 0 : codeUnder(base2.lines(), path)));
-      const [largest, lines3] = [...now].sort((a, b) => b[1] - a[1])[0] ?? ["no code", 0];
-      rows.push({ cells: [path, `${lines3} in ${largest}`, `${cap} ${UNIT.maxFileLines}`] });
+      const now = codeUnder(nowLines, path);
+      findings2.push(...judgeFiles(cap, now, beforeLines === void 0 ? void 0 : codeUnder(beforeLines, path)));
+      const largest = [...now].sort((a, b) => b[1] - a[1])[0];
+      rows.push({ cells: [path, largest === void 0 ? "no code" : `${largest[1]} in ${largest[0]}`, `${cap} ${UNIT.maxFileLines}`] });
     }
     return { findings: findings2, table: { header: ["Path", "Size", "Cap"], rows } };
   }
