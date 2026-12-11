@@ -1,9 +1,8 @@
 name: private
 
-# pull_request_target runs this file and the guard as they are on the base branch, with the secret, for forks
-# too. The change is checked out apart and only read: nothing from it is run, so it cannot reach the secret.
+# Reruns when the PR's title or body is edited: they are public too.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
@@ -18,11 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.number && format('refs/pull/{0}/head', github.event.pull_request.number) || github.sha }}
-          path: change
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -35,4 +30,4 @@ jobs:
           PR_TEXT: |-
             ${{ github.event.pull_request.title }}
             ${{ github.event.pull_request.body }}
-        run: node scripts/nothing-private.mjs change
+        run: node scripts/nothing-private.mjs

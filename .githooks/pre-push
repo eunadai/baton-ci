@@ -1,0 +1,3 @@
+#!/bin/sh
+# A push to a public repo publishes, PR branches included. This is the check that prevents; CI only detects.
+BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null) exec node scripts/nothing-private.mjs

@@ -53,7 +53,9 @@ A test stays only if its failure means a bug. Here that is the pure rules, as ta
 
 ## Nothing private
 
-This repo is public and generic. The `private` workflow fails when a file path, a file, a commit of the change (author, message and every line it adds) or the PR text carries an email address (other than GitHub's noreply ones), a local path, a Linear link or the name of something private. The private names live in the `PRIVATE_NAMES` secret, one per line, so they are never published; the log says where, never which name. The guard runs from the base branch and only reads the change, so a change cannot alter the guard or reach the secret. Locally: `npm run check:private` with the list in `~/.baton/private-names.txt`.
+This repo is public and generic, and a push publishes, PR branches included. So the check that prevents runs before the push: after cloning, run `git config core.hooksPath .githooks` once, and keep the list of private names in `~/.baton/private-names.txt`, one per line.
+
+The guard fails when a file path, a file, a commit of the change (author, message and every line it adds) or the PR text carries an email address (other than GitHub's noreply ones), a local path, a Linear link or a private name. The log says where, never which name. The `private` workflow runs the same guard in CI as a second net, with the names in the `PRIVATE_NAMES` secret; a pull request from a fork gets no secrets, so there only the generic patterns are checked.
 
 ## Develop
 
