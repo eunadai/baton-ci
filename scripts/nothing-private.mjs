@@ -1,6 +1,6 @@
-// node scripts/nothing-private.mjs [repo]: fails when the repo would publish something private. It reads the
-// repo as data and runs nothing from it, so CI can point it at a change it does not trust.
+// node scripts/nothing-private.mjs [repo]: fails when the repo would publish something private.
 // Names come from PRIVATE_NAMES (a CI secret, one per line) or, locally, from ~/.baton/private-names.txt.
+// Without either (a pull request from a fork gets no secrets) only the generic patterns are checked.
 import { execFileSync } from "node:child_process"
 import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
@@ -10,10 +10,7 @@ import { findPrivate, parseNames, redact } from "./private.mjs"
 const root = process.argv[2] ?? "."
 const local = join(homedir(), ".baton", "private-names.txt")
 const raw = process.env.PRIVATE_NAMES || (existsSync(local) ? readFileSync(local, "utf8") : "")
-if (!raw) {
-  console.error("No private names: set the PRIVATE_NAMES secret, or ~/.baton/private-names.txt locally.")
-  process.exit(1)
-}
+if (!raw) console.log("::warning title=Nothing private::No list of private names here: only emails, local paths and tracker links were checked.")
 const names = parseNames(raw)
 
 const git = (...args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
