@@ -5,8 +5,8 @@ import { appendFileSync } from "node:fs";
 
 // src/core/glob.ts
 var escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
-var matcher = (globs2) => {
-  const patterns = globs2.map((glob) => {
+var matcher = (globs) => {
+  const patterns = globs.map((glob) => {
     const body = glob.split("**/").map((part) => part.split("**").map((piece) => piece.split("*").map(escape).join("[^/]*")).join(".*")).join("(?:.*/)?");
     return new RegExp(`^${body}$`);
   });
@@ -23,6 +23,11 @@ var LANGUAGES = {
   ...Object.fromEntries(["sh", "bash", "zsh", "yml", "yaml", "toml"].map((ext) => [ext, HASH_TEXT]))
 };
 var IDENTIFIER_FILES = Object.entries(LANGUAGES).filter(([, language]) => language.identifiers).map(([ext]) => `*.${ext}`);
+var styled = (comment) => Object.entries(LANGUAGES).filter(([, language]) => language.comment === comment).map(([ext]) => `*.${ext}`);
+var COMMENT_LINES = [
+  { pattern: "^[[:space:]]*(//|/\\*|\\*)", files: styled("//") },
+  { pattern: "^[[:space:]]*#", files: styled("#") }
+];
 var languageOf = (path) => LANGUAGES[/\.([A-Za-z]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""];
 var splitLine = (text, language) => {
   const block = language.comment === "//";
@@ -77,7 +82,7 @@ var WORDS = new Set(
 var normalize = (text) => text.normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").toLowerCase();
 var wordsOf = (identifier) => (identifier.normalize("NFD").replace(new RegExp("\\p{M}", "gu"), "").match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g) ?? []).map((word) => word.toLowerCase());
 var singulars = (word) => [word, word.replace(/s$/, ""), word.replace(/es$/, ""), word.replace(/oes$/, "ao"), word.replace(/ens$/, "em")];
-var portugueseWord = (identifier, extra, allowed) => wordsOf(identifier).find((word) => !allowed.has(word) && singulars(word).some((form) => !allowed.has(form) && (WORDS.has(form) || extra.has(form))));
+var portugueseWord = (identifier, extra2, allowed) => wordsOf(identifier).find((word) => !allowed.has(word) && singulars(word).some((form) => !allowed.has(form) && (WORDS.has(form) || extra2.has(form))));
 
 // src/checks/conventions.ts
 var KEYS = ["extraWords", "allowedWords", "ticketPrefixes", "names", "ignore"];
@@ -103,7 +108,7 @@ var historyRules = (config2) => [
 var IDENTIFIER = /[\p{L}_$][\p{L}\p{N}_$]*/gu;
 var judge = (lines3, config2, known) => {
   const ignored = matcher(config2.ignore ?? []);
-  const extra = new Set((config2.extraWords ?? []).map(normalize));
+  const extra2 = new Set((config2.extraWords ?? []).map(normalize));
   const allowed = new Set((config2.allowedWords ?? []).map(normalize));
   const rules = historyRules(config2);
   const seen = /* @__PURE__ */ new Set();
@@ -120,7 +125,7 @@ var judge = (lines3, config2, known) => {
     for (const identifier of code.match(IDENTIFIER) ?? []) {
       if (seen.has(identifier)) continue;
       seen.add(identifier);
-      const word = portugueseWord(identifier, extra, allowed);
+      const word = portugueseWord(identifier, extra2, allowed);
       if (word && !known(identifier)) findings2.push({ file, line, message: `"${identifier}" has the Portuguese word "${word}". New identifiers are in English.` });
     }
   }
@@ -205,63 +210,85 @@ var limits = {
 };
 
 // src/checks/ratio.ts
-var globs = (value) => Array.isArray(value) && value.every((glob) => typeof glob === "string");
+var MEASURES2 = {
+  tests: { title: "Tests per logic", part: "Tests", whole: "logic", keep: "A test stays only if its failure would find a bug: take tests out, or prove the same with fewer." },
+  comments: { title: "Comments per code", part: "Comments", whole: "code", keep: "A comment stays only if it says a why the code cannot show: take comments out, or let the code say it." }
+};
+var isGlobs = (value) => Array.isArray(value) && value.every((glob) => typeof glob === "string");
+var isCap = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
+var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var extra = (value, known) => Object.keys(value).find((key) => !known.includes(key));
 var parseRule = (value) => {
   if (value === void 0) return { rule: void 0 };
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return { error: "ratio must be an object" };
-  const { tests, ignore = [], max, ...rest } = value;
-  const unknown = Object.keys(rest)[0];
-  if (unknown !== void 0) return { error: `ratio: unknown key "${unknown}", use tests, ignore or max` };
-  if (!globs(tests) || tests.length === 0) return { error: "ratio.tests must list the globs of the test files" };
-  if (!globs(ignore)) return { error: "ratio.ignore must be a list of globs" };
-  if (typeof max !== "number" || !Number.isFinite(max) || max <= 0) return { error: "ratio.max must be a positive number" };
-  return { rule: { tests, ignore, max } };
+  if (!isObject(value)) return { error: "ratio must be an object" };
+  const { ignore = [], tests, comments } = value;
+  const unknown = extra(value, ["ignore", "tests", "comments"]);
+  if (unknown !== void 0) return { error: `ratio: unknown key "${unknown}", use tests, comments or ignore` };
+  if (!isGlobs(ignore)) return { error: "ratio.ignore must be a list of globs" };
+  if (tests === void 0 && comments === void 0) return { error: "ratio needs a cap: tests, comments or both" };
+  if (tests !== void 0) {
+    if (!isObject(tests) || extra(tests, ["files", "max"]) !== void 0) return { error: "ratio.tests must be an object with files and max" };
+    if (!isGlobs(tests.files) || tests.files.length === 0) return { error: "ratio.tests.files must list the globs of the test files" };
+    if (!isCap(tests.max)) return { error: "ratio.tests.max must be a positive number" };
+  }
+  if (comments !== void 0) {
+    if (!isObject(comments) || extra(comments, ["max"]) !== void 0) return { error: "ratio.comments must be an object with max" };
+    if (!isCap(comments.max)) return { error: "ratio.comments.max must be a positive number" };
+  }
+  return { rule: { ignore, tests, comments } };
 };
 var weigh = (lines3, rule) => {
-  const isTest = matcher(rule.tests);
+  const isTest = matcher(rule.tests?.files ?? []);
   const ignored = matcher(rule.ignore);
-  let tests = 0;
-  let logic = 0;
-  for (const [path, count] of lines3) {
+  const sum = { tests: 0, logic: 0, comments: 0, code: 0 };
+  for (const [path, { all, comments }] of lines3) {
     if (ignored(path) || languageOf(path)?.identifiers !== true) continue;
-    if (isTest(path)) tests += count;
-    else logic += count;
+    sum[isTest(path) ? "tests" : "logic"] += all;
+    sum.comments += comments;
+    sum.code += all - comments;
   }
-  return { tests, logic };
+  return { tests: { part: sum.tests, whole: sum.logic }, comments: { part: sum.comments, whole: sum.code } };
 };
-var ratioOf = ({ tests, logic }) => logic === 0 ? tests === 0 ? 0 : Number.POSITIVE_INFINITY : tests / logic;
-var shown = (ratio2) => Number.isFinite(ratio2) ? ratio2.toFixed(2) : "no logic at all";
-var judge3 = (now, before, max, baseMax) => {
+var ratioOf = ({ part, whole }) => whole === 0 ? part === 0 ? 0 : Number.POSITIVE_INFINITY : part / whole;
+var shown = (proportion) => {
+  const ratio2 = ratioOf(proportion);
+  return `${Number.isFinite(ratio2) ? ratio2.toFixed(2) : "all of it"} (${proportion.part} over ${proportion.whole})`;
+};
+var judge3 = (measure2, now, before, max, baseMax) => {
+  const { title: title2, part, whole, keep } = MEASURES2[measure2];
   const findings2 = [];
-  const ratio2 = ratioOf(now);
-  if (ratio2 > max && (before === void 0 || ratio2 > ratioOf(before))) {
-    const from = before === void 0 ? "" : `, up from ${shown(ratioOf(before))}`;
-    findings2.push({
-      message: `Tests are ${shown(ratio2)} lines per line of logic (${now.tests} over ${now.logic})${from}, over the cap of ${max}. A test stays only if its failure would find a bug: take tests out, or prove the same with fewer.`
-    });
+  if (ratioOf(now) > max && (before === void 0 || ratioOf(now) > ratioOf(before))) {
+    const from = before === void 0 ? "" : `, up from ${shown(before)}`;
+    findings2.push({ message: `${part} are ${shown(now)} lines per line of ${whole}${from}, over the cap of ${max}. ${keep}` });
   }
-  if (baseMax !== void 0 && max > baseMax) findings2.push({ message: `The cap went up from ${baseMax} to ${max}. Caps only go down.` });
+  if (baseMax !== void 0 && max > baseMax) findings2.push({ message: `${title2}: the cap went up from ${baseMax} to ${max}. Caps only go down.` });
   return findings2;
 };
 var ratio = {
   name: "ratio",
-  title: "Tests per logic",
+  title: "Proportions",
   run: ({ head: head2, base: base2, config: config2, baseConfig: baseConfig2 }) => {
     const parsed = parseRule(config2);
     if ("error" in parsed) return parsed;
     const parsedBase = parseRule(baseConfig2);
     if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` };
-    const { rule } = parsed;
-    if (rule === void 0) {
-      if (parsedBase.rule === void 0) return { error: "ratio needs the globs of the test files (tests) and a cap (max)" };
-      return { findings: [{ message: `The cap (${parsedBase.rule.max}) was removed. Caps only go down.` }] };
-    }
-    const counted = parsedBase.rule ?? rule;
+    const [rule, was] = [parsed.rule, parsedBase.rule];
+    if (rule === void 0 && was === void 0) return { error: "ratio needs a cap: tests, comments or both" };
+    const counted = { ignore: was?.ignore ?? rule?.ignore ?? [], tests: was?.tests ?? rule?.tests };
     const now = weigh(head2.lines(), counted);
     const before = base2 === void 0 ? void 0 : weigh(base2.lines(), counted);
-    const row = (label, weight) => ({ cells: [label, String(weight.tests), String(weight.logic), shown(ratioOf(weight))] });
-    const rows = [row("After this change", now), ...before === void 0 ? [] : [row("Before", before)], { cells: ["Cap", "", "", String(rule.max)] }];
-    return { findings: judge3(now, before, rule.max, parsedBase.rule?.max), table: { header: ["", "Tests", "Logic", "Tests per logic"], rows } };
+    const findings2 = [];
+    const rows = [];
+    for (const measure2 of ["tests", "comments"]) {
+      const [max, baseMax] = [rule?.[measure2]?.max, was?.[measure2]?.max];
+      if (max === void 0) {
+        if (baseMax !== void 0) findings2.push({ message: `${MEASURES2[measure2].title}: the cap (${baseMax}) was removed. Caps only go down.` });
+        continue;
+      }
+      findings2.push(...judge3(measure2, now[measure2], before?.[measure2], max, baseMax));
+      rows.push({ cells: [MEASURES2[measure2].title, shown(now[measure2]), before === void 0 ? "" : shown(before[measure2]), String(max)] });
+    }
+    return { findings: findings2, table: { header: ["", "After this change", "Before", "Cap"], rows } };
   }
 };
 
@@ -320,8 +347,8 @@ var parseAdded = (diff) => {
 var parseCounts = (output, prefix = "") => {
   const counts = /* @__PURE__ */ new Map();
   for (const record of output.split("\n")) {
-    const [name2, count] = record.split("\0");
-    if (name2 !== void 0 && count !== void 0 && name2.startsWith(prefix)) counts.set(name2.slice(prefix.length), Number(count));
+    const [name2, count2] = record.split("\0");
+    if (name2 !== void 0 && count2 !== void 0 && name2.startsWith(prefix)) counts.set(name2.slice(prefix.length), Number(count2));
   }
   return counts;
 };
@@ -336,12 +363,16 @@ var mentions = (root, where) => (identifier) => {
     return false;
   }
 };
-var lines = (root, sha2) => () => {
+var count = (root, sha2, pattern, files) => {
   try {
-    return parseCounts(git(root, ["grep", "-c", "-I", "-z", "-e", "[^[:space:]]", ...sha2 === void 0 ? [] : [sha2], "--"]), sha2 === void 0 ? "" : `${sha2}:`);
+    return parseCounts(git(root, ["grep", "-c", "-I", "-z", "-E", "-e", pattern, ...sha2 === void 0 ? [] : [sha2], "--", ...files]), sha2 === void 0 ? "" : `${sha2}:`);
   } catch {
     return /* @__PURE__ */ new Map();
   }
+};
+var lines = (root, sha2) => () => {
+  const comments = new Map(COMMENT_LINES.flatMap(({ pattern, files }) => [...count(root, sha2, pattern, files)]));
+  return new Map([...count(root, sha2, "[^[:space:]]", [])].map(([path, all]) => [path, { all, comments: comments.get(path) ?? 0 }]));
 };
 var workingTree = (root) => {
   const files = (path) => {

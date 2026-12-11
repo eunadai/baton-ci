@@ -20,6 +20,14 @@ const LANGUAGES: Readonly<Record<string, Language>> = {
 // Git pathspecs of the files whose names are identifiers.
 export const IDENTIFIER_FILES: ReadonlyArray<string> = Object.entries(LANGUAGES).filter(([, language]) => language.identifiers).map(([ext]) => `*.${ext}`)
 
+// Git pathspecs of the files of each comment style, and what a line that is only a comment looks like there, as
+// a POSIX extended regular expression. Inside a block comment, a line counts when it starts with "*".
+const styled = (comment: Language["comment"]) => Object.entries(LANGUAGES).filter(([, language]) => language.comment === comment).map(([ext]) => `*.${ext}`)
+export const COMMENT_LINES: ReadonlyArray<{ readonly pattern: string; readonly files: ReadonlyArray<string> }> = [
+  { pattern: "^[[:space:]]*(//|/\\*|\\*)", files: styled("//") },
+  { pattern: "^[[:space:]]*#", files: styled("#") },
+]
+
 export const languageOf = (path: string): Language | undefined => LANGUAGES[/\.([A-Za-z]+)$/.exec(path)?.[1]?.toLowerCase() ?? ""]
 
 // The code comes back without the contents of its strings, so text in a string is never taken for a name.

@@ -41,9 +41,9 @@ jobs:
   - It reads line by line, with no parser: text in strings is skipped, and the inner lines of a multi-line string or comment are read as code.
   - Config, taken from the base so a change cannot loosen its own rule: `extraWords`, `allowedWords`, `ticketPrefixes`, `names` and `ignore` (globs).
 
-- **`ratio`**: test lines per line of logic, over the whole repository as the change leaves it. Above the cap, the ratio cannot go up: a change that takes tests out always passes, and one that adds more test than logic does not. Under the cap, tests are free to grow up to it.
-  - Only code counts, on both sides, by non-blank lines: a fixture, a snapshot or a document is neither.
-  - Config: `tests` (the globs of the test files; every other code file is logic), `ignore` (globs counted as neither, such as bundles and generated code) and `max`. The cap only goes down, and what counts as a test is read from the base, so a change cannot pass by renaming what it measures.
+- **`ratio`**: two proportions over the whole repository as the change leaves it, test lines per line of logic and comment lines per line of code. Above its cap, a proportion cannot go up: a change that takes tests or comments out always passes, and one that adds them faster than the code they serve does not. Under the cap, they are free to grow up to it.
+  - Only code counts, by non-blank lines: a fixture, a snapshot or a document is in neither. A comment line is a line that is only a comment.
+  - Config: `tests` (`files`, the globs of the test files, and `max`; every other code file is logic), `comments` (`max`) and `ignore` (globs left out of both, such as bundles and generated code). Either cap can be set alone. A cap only goes down, and what counts as a test, and what is ignored, is read from the base, so a change cannot pass by renaming what it measures.
 
 On a pull request the checks read the result of merging the change into its base, so what passes is what lands. Callers trigger on `pull_request` and `push`. A first push has no base, and the diff-based checks pass.
 

@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import type { AddedLine, Tree } from "./check.js"
+import type { AddedLine, Lines, Tree } from "./check.js"
 import { parseAdded, parseCounts } from "./diff.js"
-import { IDENTIFIER_FILES } from "./source.js"
+import { COMMENT_LINES, IDENTIFIER_FILES } from "./source.js"
 
 const git = (root: string, args: ReadonlyArray<string>): string =>
   execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 })
@@ -19,13 +19,19 @@ const mentions = (root: string, where: ReadonlyArray<string>) => (identifier: st
   }
 }
 
-// One git call for the whole tree, over tracked text files only. `git grep` exits 1 when nothing matches.
-const lines = (root: string, sha?: string) => (): ReadonlyMap<string, number> => {
+// The lines of every tracked text file that match a pattern, in one git call. `git grep` exits 1 when nothing
+// matches.
+const count = (root: string, sha: string | undefined, pattern: string, files: ReadonlyArray<string>): ReadonlyMap<string, number> => {
   try {
-    return parseCounts(git(root, ["grep", "-c", "-I", "-z", "-e", "[^[:space:]]", ...(sha === undefined ? [] : [sha]), "--"]), sha === undefined ? "" : `${sha}:`)
+    return parseCounts(git(root, ["grep", "-c", "-I", "-z", "-E", "-e", pattern, ...(sha === undefined ? [] : [sha]), "--", ...files]), sha === undefined ? "" : `${sha}:`)
   } catch {
     return new Map()
   }
+}
+
+const lines = (root: string, sha?: string) => (): ReadonlyMap<string, Lines> => {
+  const comments = new Map(COMMENT_LINES.flatMap(({ pattern, files }) => [...count(root, sha, pattern, files)]))
+  return new Map([...count(root, sha, "[^[:space:]]", [])].map(([path, all]) => [path, { all, comments: comments.get(path) ?? 0 }]))
 }
 
 export const workingTree = (root: string): Tree => {

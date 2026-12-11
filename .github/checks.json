@@ -8,13 +8,18 @@
     }
   },
   "ratio": {
-    "tests": [
-      "test/**"
-    ],
     "ignore": [
       "dist/**"
     ],
-    "max": 0.6
+    "tests": {
+      "files": [
+        "test/**"
+      ],
+      "max": 0.6
+    },
+    "comments": {
+      "max": 0.12
+    }
   },
   "conventions": {
     "ignore": [
