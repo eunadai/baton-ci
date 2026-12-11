@@ -51,6 +51,13 @@ Next: `conventions` (English identifiers, comments without tickets or dates), `s
 
 A test stays only if its failure means a bug. Here that is the pure rules, as tables (one row per case), and the config contract callers rely on. No test per file, per screen or per implementation detail.
 
+## Versions
+
+Releases are tags `vX.Y.Z`. Callers use the major tag (`@v1`), which follows every release of its major version, so a fix reaches them without a change on their side.
+
+- **patch:** a fix; **minor:** a new check or a new optional config key; **major:** anything that makes an existing caller fail, such as a renamed input or a stricter default. A major release gets a new tag (`v2`) and never moves the old one.
+- To release, from an up-to-date `main`: `npm run release -- <major|minor|patch>`. The `release` workflow checks that the tag is on `main`, runs the checks, publishes a GitHub Release with the notes from the merged PRs and moves the major tag when the release is the newest of its major version.
+
 ## Nothing private
 
 This repo is public and generic, and a push publishes, PR branches included. So the check that prevents runs before the push: after cloning, run `git config core.hooksPath .githooks` once, and keep the list of private names in `~/.baton/private-names.txt`, one per line.
