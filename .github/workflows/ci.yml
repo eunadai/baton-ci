@@ -44,7 +44,7 @@ jobs:
   python:
     uses: ./.github/workflows/tests-python.yml
     with:
-      commands: '["python -c pass"]'
+      commands: '["python -m pyflakes --version"]'
       directory: test/fixtures/python
 
   security:

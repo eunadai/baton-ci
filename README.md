@@ -74,7 +74,7 @@ jobs:
       scripts: '["typecheck", "test"]'
 ```
 
-A fourth does the same for a Python project managed by uv: `uv sync --locked`, then each command in the project's environment, one job each. The project needs a `pyproject.toml` and a `uv.lock` in `directory` (the root by default). A command is a program and its arguments, run with no shell.
+A fourth does the same for a Python project managed by uv, in `directory` (the root by default): `uv sync --locked`, which installs the default groups, then each command, one job each. A command is a program and its arguments, split on spaces with no shell: quotes are not read. Pin uv with `required-version` and Python with `.python-version`. `cache: true` keeps downloads between runs.
 
 ```yaml
   python:

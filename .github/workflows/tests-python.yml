@@ -5,13 +5,20 @@ on:
   workflow_call:
     inputs:
       commands:
-        description: JSON list of the project's commands to run in its uv environment, one job each
+        description: >-
+          JSON list of the project's commands to run in its uv environment, one job each. A command is a program
+          and its arguments, split on spaces and tabs and run with no shell: quotes and backslashes are not read,
+          and a glob reaches the program as written. What needs more than that goes in a script of the project.
         type: string
         default: '["pytest"]'
       directory:
         description: Folder of the Python project, the one with pyproject.toml and uv.lock
         type: string
         default: .
+      cache:
+        description: Keep uv's downloads between runs. Worth it when many jobs install heavy dependencies.
+        type: boolean
+        default: false
 
 jobs:
   command:
@@ -34,8 +41,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           working-directory: ${{ inputs.directory }}
-          enable-cache: false
-      # The lockfile as committed: one that no longer matches pyproject.toml fails instead of being rewritten.
+          enable-cache: ${{ inputs.cache }}
+      # The lockfile as committed: one that is missing or no longer matches pyproject.toml fails instead of
+      # being rewritten. It installs the project's default groups, which is `dev` unless the project says otherwise.
       - run: uv sync --locked
       # A program and its arguments, split on spaces and run with no shell, so a command that does not exist
       # fails and nothing in it is read as an option of uv.
