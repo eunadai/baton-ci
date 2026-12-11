@@ -2,9 +2,10 @@ import type { Check, Finding, Lines } from "../core/check.js"
 import { matcher } from "../core/glob.js"
 import { languageOf } from "../core/source.js"
 
-// Two proportions over the whole repository as the change leaves it: test lines per line of logic, and comment
-// lines per line of code. Above its cap, a proportion cannot go up: a change that takes tests or comments out
-// always passes, and one that adds them faster than the code they serve does not. A cap only goes down.
+// Two proportions over the whole repository as the change leaves it, both against the code lines of the logic
+// (the code files that are not tests): the lines of the test files, and the comment lines of the logic. Above
+// its cap, a proportion cannot go up: a change that takes tests or comments out always passes, and one that
+// adds them faster than the logic they serve does not. A cap only goes down.
 
 export interface Rule {
   // Globs counted in neither proportion: generated code, bundles.
@@ -21,12 +22,12 @@ export interface Proportion {
 
 const MEASURES = {
   tests: { title: "Tests per logic", part: "Tests", whole: "logic", keep: "A test stays only if its failure would find a bug: take tests out, or prove the same with fewer." },
-  comments: { title: "Comments per code", part: "Comments", whole: "code", keep: "A comment stays only if it says a why the code cannot show: take comments out, or let the code say it." },
+  comments: { title: "Comments per logic", part: "Comments", whole: "logic", keep: "A comment stays only if it says a why the code cannot show: take comments out, or let the code say it." },
 } as const
 type Measure = keyof typeof MEASURES
 
 const isGlobs = (value: unknown): value is ReadonlyArray<string> => Array.isArray(value) && value.every((glob) => typeof glob === "string")
-const isCap = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0
+const isCap = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const extra = (value: Record<string, unknown>, known: ReadonlyArray<string>): string | undefined => Object.keys(value).find((key) => !known.includes(key))
 
@@ -41,39 +42,41 @@ export const parseRule = (value: unknown): { readonly rule: Rule | undefined } |
   if (tests !== undefined) {
     if (!isObject(tests) || extra(tests, ["files", "max"]) !== undefined) return { error: "ratio.tests must be an object with files and max" }
     if (!isGlobs(tests.files) || tests.files.length === 0) return { error: "ratio.tests.files must list the globs of the test files" }
-    if (!isCap(tests.max)) return { error: "ratio.tests.max must be a positive number" }
+    if (!isCap(tests.max)) return { error: "ratio.tests.max must be a number, zero or more" }
   }
   if (comments !== undefined) {
     if (!isObject(comments) || extra(comments, ["max"]) !== undefined) return { error: "ratio.comments must be an object with max" }
-    if (!isCap(comments.max)) return { error: "ratio.comments.max must be a positive number" }
+    if (!isCap(comments.max)) return { error: "ratio.comments.max must be a number, zero or more" }
   }
   return { rule: { ignore, tests, comments } as Rule }
 }
 
-// Only code counts: a fixture or a snapshot is data, and a document is neither test nor logic.
+// Only code files count: a document is neither test nor logic. Both proportions share one whole, the code lines
+// of the logic, so taking tests out never moves the comments, and taking comments out never moves the tests.
 export const weigh = (lines: ReadonlyMap<string, Lines>, rule: Rule): Readonly<Record<Measure, Proportion>> => {
   const isTest = matcher(rule.tests?.files ?? [])
   const ignored = matcher(rule.ignore)
-  const sum = { tests: 0, logic: 0, comments: 0, code: 0 }
-  for (const [path, { all, comments }] of lines) {
+  let [tests, comments, logic] = [0, 0, 0]
+  for (const [path, file] of lines) {
     if (ignored(path) || languageOf(path)?.identifiers !== true) continue
-    sum[isTest(path) ? "tests" : "logic"] += all
-    sum.comments += comments
-    sum.code += all - comments
+    if (isTest(path)) tests += file.all
+    else [comments, logic] = [comments + file.comments, logic + file.all - file.comments]
   }
-  return { tests: { part: sum.tests, whole: sum.logic }, comments: { part: sum.comments, whole: sum.code } }
+  return { tests: { part: tests, whole: logic }, comments: { part: comments, whole: logic } }
 }
 
-export const ratioOf = ({ part, whole }: Proportion): number => (whole === 0 ? (part === 0 ? 0 : Number.POSITIVE_INFINITY) : part / whole)
-const shown = (proportion: Proportion): string => {
-  const ratio = ratioOf(proportion)
-  return `${Number.isFinite(ratio) ? ratio.toFixed(2) : "all of it"} (${proportion.part} over ${proportion.whole})`
+// Compared as fractions of whole numbers, never as rounded ones. With no logic at all, more of the part is more.
+const over = ({ part, whole }: Proportion, max: number): boolean => part > max * whole
+const higher = (now: Proportion, before: Proportion): boolean => {
+  const [left, right] = [BigInt(now.part) * BigInt(before.whole), BigInt(before.part) * BigInt(now.whole)]
+  return left === right ? now.whole === 0 && before.whole === 0 && now.part > before.part : left > right
 }
+const shown = ({ part, whole }: Proportion): string => `${whole === 0 ? (part === 0 ? "0" : "all of it") : (part / whole).toFixed(3)} (${part} over ${whole})`
 
 export const judge = (measure: Measure, now: Proportion, before: Proportion | undefined, max: number, baseMax: number | undefined): ReadonlyArray<Finding> => {
   const { title, part, whole, keep } = MEASURES[measure]
   const findings: Array<Finding> = []
-  if (ratioOf(now) > max && (before === undefined || ratioOf(now) > ratioOf(before))) {
+  if (over(now, max) && (before === undefined || higher(now, before))) {
     const from = before === undefined ? "" : `, up from ${shown(before)}`
     findings.push({ message: `${part} are ${shown(now)} lines per line of ${whole}${from}, over the cap of ${max}. ${keep}` })
   }

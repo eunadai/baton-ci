@@ -8,7 +8,7 @@ var escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 var matcher = (globs) => {
   const patterns = globs.map((glob) => {
     const body = glob.split("**/").map((part) => part.split("**").map((piece) => piece.split("*").map(escape).join("[^/]*")).join(".*")).join("(?:.*/)?");
-    return new RegExp(`^${body}$`);
+    return new RegExp(`^${body}$`, "s");
   });
   return (path) => patterns.some((pattern) => pattern.test(path));
 };
@@ -23,7 +23,7 @@ var LANGUAGES = {
   ...Object.fromEntries(["sh", "bash", "zsh", "yml", "yaml", "toml"].map((ext) => [ext, HASH_TEXT]))
 };
 var IDENTIFIER_FILES = Object.entries(LANGUAGES).filter(([, language]) => language.identifiers).map(([ext]) => `*.${ext}`);
-var styled = (comment) => Object.entries(LANGUAGES).filter(([, language]) => language.comment === comment).map(([ext]) => `*.${ext}`);
+var styled = (comment) => Object.entries(LANGUAGES).filter(([, language]) => language.comment === comment).map(([ext]) => `:(icase)*.${ext}`);
 var COMMENT_LINES = [
   { pattern: "^[[:space:]]*(//|/\\*|\\*)", files: styled("//") },
   { pattern: "^[[:space:]]*#", files: styled("#") }
@@ -212,10 +212,10 @@ var limits = {
 // src/checks/ratio.ts
 var MEASURES2 = {
   tests: { title: "Tests per logic", part: "Tests", whole: "logic", keep: "A test stays only if its failure would find a bug: take tests out, or prove the same with fewer." },
-  comments: { title: "Comments per code", part: "Comments", whole: "code", keep: "A comment stays only if it says a why the code cannot show: take comments out, or let the code say it." }
+  comments: { title: "Comments per logic", part: "Comments", whole: "logic", keep: "A comment stays only if it says a why the code cannot show: take comments out, or let the code say it." }
 };
 var isGlobs = (value) => Array.isArray(value) && value.every((glob) => typeof glob === "string");
-var isCap = (value) => typeof value === "number" && Number.isFinite(value) && value > 0;
+var isCap = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var extra = (value, known) => Object.keys(value).find((key) => !known.includes(key));
 var parseRule = (value) => {
@@ -229,35 +229,35 @@ var parseRule = (value) => {
   if (tests !== void 0) {
     if (!isObject(tests) || extra(tests, ["files", "max"]) !== void 0) return { error: "ratio.tests must be an object with files and max" };
     if (!isGlobs(tests.files) || tests.files.length === 0) return { error: "ratio.tests.files must list the globs of the test files" };
-    if (!isCap(tests.max)) return { error: "ratio.tests.max must be a positive number" };
+    if (!isCap(tests.max)) return { error: "ratio.tests.max must be a number, zero or more" };
   }
   if (comments !== void 0) {
     if (!isObject(comments) || extra(comments, ["max"]) !== void 0) return { error: "ratio.comments must be an object with max" };
-    if (!isCap(comments.max)) return { error: "ratio.comments.max must be a positive number" };
+    if (!isCap(comments.max)) return { error: "ratio.comments.max must be a number, zero or more" };
   }
   return { rule: { ignore, tests, comments } };
 };
 var weigh = (lines3, rule) => {
   const isTest = matcher(rule.tests?.files ?? []);
   const ignored = matcher(rule.ignore);
-  const sum = { tests: 0, logic: 0, comments: 0, code: 0 };
-  for (const [path, { all, comments }] of lines3) {
+  let [tests, comments, logic] = [0, 0, 0];
+  for (const [path, file] of lines3) {
     if (ignored(path) || languageOf(path)?.identifiers !== true) continue;
-    sum[isTest(path) ? "tests" : "logic"] += all;
-    sum.comments += comments;
-    sum.code += all - comments;
+    if (isTest(path)) tests += file.all;
+    else [comments, logic] = [comments + file.comments, logic + file.all - file.comments];
   }
-  return { tests: { part: sum.tests, whole: sum.logic }, comments: { part: sum.comments, whole: sum.code } };
+  return { tests: { part: tests, whole: logic }, comments: { part: comments, whole: logic } };
 };
-var ratioOf = ({ part, whole }) => whole === 0 ? part === 0 ? 0 : Number.POSITIVE_INFINITY : part / whole;
-var shown = (proportion) => {
-  const ratio2 = ratioOf(proportion);
-  return `${Number.isFinite(ratio2) ? ratio2.toFixed(2) : "all of it"} (${proportion.part} over ${proportion.whole})`;
+var over = ({ part, whole }, max) => part > max * whole;
+var higher = (now, before) => {
+  const [left, right] = [BigInt(now.part) * BigInt(before.whole), BigInt(before.part) * BigInt(now.whole)];
+  return left === right ? now.whole === 0 && before.whole === 0 && now.part > before.part : left > right;
 };
+var shown = ({ part, whole }) => `${whole === 0 ? part === 0 ? "0" : "all of it" : (part / whole).toFixed(3)} (${part} over ${whole})`;
 var judge3 = (measure2, now, before, max, baseMax) => {
   const { title: title2, part, whole, keep } = MEASURES2[measure2];
   const findings2 = [];
-  if (ratioOf(now) > max && (before === void 0 || ratioOf(now) > ratioOf(before))) {
+  if (over(now, max) && (before === void 0 || higher(now, before))) {
     const from = before === void 0 ? "" : `, up from ${shown(before)}`;
     findings2.push({ message: `${part} are ${shown(now)} lines per line of ${whole}${from}, over the cap of ${max}. ${keep}` });
   }
@@ -346,11 +346,14 @@ var parseAdded = (diff) => {
 };
 var parseCounts = (output, prefix = "") => {
   const counts = /* @__PURE__ */ new Map();
-  for (const record of output.split("\n")) {
-    const [name2, count2] = record.split("\0");
-    if (name2 !== void 0 && count2 !== void 0 && name2.startsWith(prefix)) counts.set(name2.slice(prefix.length), Number(count2));
+  for (let at = 0; ; ) {
+    const nul = output.indexOf("\0", at);
+    const end = nul < 0 ? -1 : output.indexOf("\n", nul);
+    if (end < 0) return counts;
+    const name2 = output.slice(at, nul);
+    if (name2.startsWith(prefix)) counts.set(name2.slice(prefix.length), Number(output.slice(nul + 1, end)));
+    at = end + 1;
   }
-  return counts;
 };
 
 // src/core/trees.ts
@@ -365,14 +368,15 @@ var mentions = (root, where) => (identifier) => {
 };
 var count = (root, sha2, pattern, files) => {
   try {
-    return parseCounts(git(root, ["grep", "-c", "-I", "-z", "-E", "-e", pattern, ...sha2 === void 0 ? [] : [sha2], "--", ...files]), sha2 === void 0 ? "" : `${sha2}:`);
-  } catch {
-    return /* @__PURE__ */ new Map();
+    return parseCounts(git(root, ["grep", "-c", "-a", "-z", "-E", "-e", pattern, ...sha2 === void 0 ? [] : [sha2], "--", ...files]), sha2 === void 0 ? "" : `${sha2}:`);
+  } catch (error) {
+    if (error.status === 1) return /* @__PURE__ */ new Map();
+    throw error;
   }
 };
 var lines = (root, sha2) => () => {
   const comments = new Map(COMMENT_LINES.flatMap(({ pattern, files }) => [...count(root, sha2, pattern, files)]));
-  return new Map([...count(root, sha2, "[^[:space:]]", [])].map(([path, all]) => [path, { all, comments: comments.get(path) ?? 0 }]));
+  return new Map([...count(root, sha2, "[^[:space:]]", [])].map(([path, all]) => [path, { all, comments: Math.min(all, comments.get(path) ?? 0) }]));
 };
 var workingTree = (root) => {
   const files = (path) => {

@@ -19,19 +19,21 @@ const mentions = (root: string, where: ReadonlyArray<string>) => (identifier: st
   }
 }
 
-// The lines of every tracked text file that match a pattern, in one git call. `git grep` exits 1 when nothing
-// matches.
+// The lines of every tracked file that match a pattern, in one git call. Every file is read as text (`-a`), so
+// neither an attribute nor a stray byte can take a file out of the count. `git grep` exits 1 when nothing
+// matches, and any other failure is an error: an unread tree must never look like an empty one.
 const count = (root: string, sha: string | undefined, pattern: string, files: ReadonlyArray<string>): ReadonlyMap<string, number> => {
   try {
-    return parseCounts(git(root, ["grep", "-c", "-I", "-z", "-E", "-e", pattern, ...(sha === undefined ? [] : [sha]), "--", ...files]), sha === undefined ? "" : `${sha}:`)
-  } catch {
-    return new Map()
+    return parseCounts(git(root, ["grep", "-c", "-a", "-z", "-E", "-e", pattern, ...(sha === undefined ? [] : [sha]), "--", ...files]), sha === undefined ? "" : `${sha}:`)
+  } catch (error) {
+    if ((error as { status?: unknown }).status === 1) return new Map()
+    throw error
   }
 }
 
 const lines = (root: string, sha?: string) => (): ReadonlyMap<string, Lines> => {
   const comments = new Map(COMMENT_LINES.flatMap(({ pattern, files }) => [...count(root, sha, pattern, files)]))
-  return new Map([...count(root, sha, "[^[:space:]]", [])].map(([path, all]) => [path, { all, comments: comments.get(path) ?? 0 }]))
+  return new Map([...count(root, sha, "[^[:space:]]", [])].map(([path, all]) => [path, { all, comments: Math.min(all, comments.get(path) ?? 0) }]))
 }
 
 export const workingTree = (root: string): Tree => {

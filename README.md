@@ -41,9 +41,9 @@ jobs:
   - It reads line by line, with no parser: text in strings is skipped, and the inner lines of a multi-line string or comment are read as code.
   - Config, taken from the base so a change cannot loosen its own rule: `extraWords`, `allowedWords`, `ticketPrefixes`, `names` and `ignore` (globs).
 
-- **`ratio`**: two proportions over the whole repository as the change leaves it, test lines per line of logic and comment lines per line of code. Above its cap, a proportion cannot go up: a change that takes tests or comments out always passes, and one that adds them faster than the code they serve does not. Under the cap, they are free to grow up to it.
-  - Only code counts, by non-blank lines: a fixture, a snapshot or a document is in neither. A comment line is a line that is only a comment.
-  - Config: `tests` (`files`, the globs of the test files, and `max`; every other code file is logic), `comments` (`max`) and `ignore` (globs left out of both, such as bundles and generated code). Either cap can be set alone. A cap only goes down, and what counts as a test, and what is ignored, is read from the base, so a change cannot pass by renaming what it measures.
+- **`ratio`**: two proportions over the whole repository as the change leaves it, both against the code lines of the logic (the code files that are not tests): the lines of the test files, and the comment lines of the logic. Above its cap, a proportion cannot go up: a change that takes tests or comments out always passes, and one that adds them faster than the logic they serve does not. Under the cap, they are free to grow up to it. On a first push, with nothing to compare with, the cap applies as it is.
+  - It measures volume, in the tracked files of the repository itself: a file's kind is its path, and only code files count. A comment line is a line that starts with a comment marker, read with no parser: a comment after code on the same line is not one.
+  - Config: `tests` (`files`, the globs of the test files, and `max`), `comments` (`max`) and `ignore` (globs left out of both, such as bundles and generated code). Either cap can be set alone. A cap only goes down, and what counts as a test, and what is ignored, is read from the base. Changing those globs is still a way to loosen the rule: treat a change to this file as the owner's call.
 
 On a pull request the checks read the result of merging the change into its base, so what passes is what lands. Callers trigger on `pull_request` and `push`. A first push has no base, and the diff-based checks pass.
 

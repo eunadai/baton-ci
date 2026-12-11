@@ -42,6 +42,7 @@ it("parseAdded gives each added line its file and line number", () => {
 it("parseCounts reads the lines of each file, in the working tree and in a commit", () => {
   expect([...parseCounts("src/a.ts\x0012\nb c.md\x003\n")]).toEqual([["src/a.ts", 12], ["b c.md", 3]])
   expect([...parseCounts("abc:src/a:b.ts\x007\n", "abc:")]).toEqual([["src/a:b.ts", 7]])
+  expect([...parseCounts("a.ts\x005\nz\na.ts\x009\n")]).toEqual([["a.ts", 5], ["z\na.ts", 9]])
 })
 
 describe("splitLine", () => {
