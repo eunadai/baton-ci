@@ -29,9 +29,21 @@ jobs:
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
           # Only the commits of the change. A first push has no base, so the whole history is read.
-          range=()
-          if [ -n "$BASE_SHA" ] && ! [[ "$BASE_SHA" =~ ^0+$ ]]; then range=(--log-opts="$BASE_SHA..HEAD"); fi
-          "$RUNNER_TEMP/gitleaks" git --no-banner --redact "${range[@]}" .
+          # -m shows what a merge commit itself changed: a secret can come in with a conflict's resolution.
+          range=HEAD
+          if [ -n "$BASE_SHA" ] && ! [[ "$BASE_SHA" =~ ^0+$ ]]; then range="$BASE_SHA..HEAD"; fi
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="-m $range" .
+      # An exception lives in the change that needs it, so it is flagged for whoever approves the change.
+      - name: exceptions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [[ "$BASE_SHA" =~ ^0+$ ]]; then exit 0; fi
+          files=$(git diff --name-only "$BASE_SHA...HEAD" -- .gitleaksignore .gitleaks.toml 'osv-scanner.toml' '**/osv-scanner.toml')
+          inline=$(git diff --unified=0 "$BASE_SHA...HEAD" | grep -c '^+.*gitleaks:allow' || true)
+          if [ -n "$files" ] || [ "$inline" -gt 0 ]; then
+            echo "::warning title=Security exception::This change adds or edits a security exception. It needs the owner's approval."
+          fi
 
   dependencies:
     runs-on: ubuntu-latest
@@ -47,7 +59,9 @@ jobs:
           echo "${OSV_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/osv-scanner"
           code=0
-          "$RUNNER_TEMP/osv-scanner" scan source -r . || code=$?
-          # 128 means the project has no dependency files, which is nothing to fail for.
-          if [ "$code" -eq 128 ]; then exit 0; fi
+          "$RUNNER_TEMP/osv-scanner" scan source -r . > "$RUNNER_TEMP/osv.log" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/osv.log"
+          # 128 means no packages were found. That passes for a project with no dependency files, and fails
+          # when a file was there and could not be read.
+          if [ "$code" -eq 128 ] && ! grep -q "Error during extraction" "$RUNNER_TEMP/osv.log"; then exit 0; fi
           exit "$code"
