@@ -60,7 +60,7 @@ An exception lives in the change that needs it, so a change can add its own. The
 
 ## Project scripts
 
-A third reusable workflow runs the project's own npm scripts (typecheck, lint, tests), one job each, after `npm ci`, on the Node version in the project's `.node-version`. A test protects a change only when this runs it.
+A third reusable workflow runs the project's own npm scripts (typecheck, lint, tests), one job each, after `npm ci`. The project needs a `.node-version` and an npm lockfile at its root, and a script that does not exist fails. A test protects a change only when this runs it.
 
 ```yaml
 jobs:

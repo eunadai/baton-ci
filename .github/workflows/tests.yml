@@ -28,7 +28,7 @@ jobs:
         with:
           node-version-file: .node-version
       - run: npm ci
-      - name: ${{ matrix.script }}
-        env:
+      # A missing script fails, whatever the project's .npmrc says, and a name is never read as an npm option.
+      - env:
           SCRIPT: ${{ matrix.script }}
-        run: npm run "$SCRIPT"
+        run: npm run --no-if-present -- "$SCRIPT"
