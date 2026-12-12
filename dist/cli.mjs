@@ -173,26 +173,30 @@ var codeUnder = (lines3, path) => {
   const at = path.replace(/^\.\//, "").replace(/\/+$/, "") || ".";
   return new Map([...lines3].flatMap(([file, { all }]) => (at === "." || file === at || file.startsWith(`${at}/`)) && languageOf(file)?.identifiers === true ? [[file, all]] : []));
 };
-var judgeFiles = (cap, now, before) => [...now].flatMap(([file, lines3]) => {
+var judgeFiles = (cap, now, before, warn = false) => [...now].flatMap(([file, lines3]) => {
   const was = before?.get(file);
   if (lines3 <= cap || was !== void 0 && lines3 <= was) return [];
   const from = was === void 0 ? "" : `, up from ${was}`;
-  return [{ file, message: `${file}: ${lines3} lines${from}, over the cap of ${cap} for one file. Split it by what it does, or take something out.` }];
+  const message = `${file}: ${lines3} lines${from}, over the cap of ${cap} for one file.`;
+  return [{ file, warning: warn, message: warn ? message : `${message} Split it by what it does, or take something out.` }];
 });
-var judge2 = (caps, sizes, base2) => {
+var judge2 = (caps, sizes, base2, warn = false) => {
   const findings2 = [];
   for (const [path, measures] of Object.entries(caps)) {
     const size = sizes.get(path);
     for (const m of SUMS) {
       const cap = measures[m];
-      if (cap !== void 0 && size !== void 0 && size[m] > cap)
-        findings2.push({ file: path, message: `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}. Take something out before adding.` });
+      if (cap !== void 0 && size !== void 0 && size[m] > cap) {
+        const warning = warn && m === "maxLines";
+        const message = `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}.`;
+        findings2.push({ file: path, warning, message: warning ? message : `${message} Take something out before adding.` });
+      }
     }
   }
   for (const [path, measures] of Object.entries(base2)) {
     for (const m of MEASURES) {
       const from = measures[m];
-      if (from === void 0) continue;
+      if (from === void 0 || warn && m !== "maxBytes") continue;
       const to = caps[path]?.[m];
       if (to === void 0) findings2.push({ message: `${path}: the cap on ${UNIT[m]} (${from}) was removed. Caps only go down.` });
       else if (to > from) findings2.push({ message: `${path}: the cap on ${UNIT[m]} went up from ${from} to ${to}. Caps only go down.` });
@@ -203,7 +207,7 @@ var judge2 = (caps, sizes, base2) => {
 var limits = {
   name: "limits",
   title: "Size caps",
-  run: ({ head: head2, base: base2, config: config2, baseConfig: baseConfig2 }) => {
+  run: ({ head: head2, base: base2, config: config2, baseConfig: baseConfig2, warnOnLines }) => {
     const parsed = parseCaps(config2);
     if ("error" in parsed) return parsed;
     const parsedBase = parseCaps(baseConfig2);
@@ -215,14 +219,14 @@ var limits = {
     }));
     const perFile = Object.values(caps).some((measures) => measures.maxFileLines !== void 0);
     const [nowLines, beforeLines] = perFile ? [head2.lines(), base2?.lines()] : [/* @__PURE__ */ new Map(), void 0];
-    const findings2 = [...judge2(caps, sizes, parsedBase.caps)];
+    const findings2 = [...judge2(caps, sizes, parsedBase.caps, warnOnLines)];
     const rows = [];
     for (const [path, measures] of Object.entries(caps)) {
       for (const m of SUMS) if (measures[m] !== void 0) rows.push({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${measures[m]} ${UNIT[m]}`] });
       const cap = measures.maxFileLines;
       if (cap === void 0) continue;
       const now = codeUnder(nowLines, path);
-      findings2.push(...judgeFiles(cap, now, beforeLines === void 0 ? void 0 : codeUnder(beforeLines, path)));
+      findings2.push(...judgeFiles(cap, now, beforeLines === void 0 ? void 0 : codeUnder(beforeLines, path), warnOnLines));
       const largest = [...now].sort((a, b) => b[1] - a[1])[0];
       rows.push({ cells: [path, largest === void 0 ? "no code" : `${largest[1]} in ${largest[0]}`, `${cap} ${UNIT.maxFileLines}`] });
     }
@@ -275,20 +279,21 @@ var higher = (now, before) => {
   return left === right ? now.whole === 0 && before.whole === 0 && now.part > before.part : left > right;
 };
 var shown = ({ part, whole }) => `${whole === 0 ? part === 0 ? "0" : "all of it" : (part / whole).toFixed(3)} (${part} over ${whole})`;
-var judge3 = (measure2, now, before, max, baseMax) => {
+var judge3 = (measure2, now, before, max, baseMax, warn = false) => {
   const { title: title2, part, whole, keep } = MEASURES2[measure2];
   const findings2 = [];
   if (over(now, max) && (before === void 0 || higher(now, before))) {
     const from = before === void 0 ? "" : `, up from ${shown(before)}`;
-    findings2.push({ message: `${part} are ${shown(now)} lines per line of ${whole}${from}, over the cap of ${max}. ${keep}` });
+    const message = `${part} are ${shown(now)} lines per line of ${whole}${from}, over the cap of ${max}.`;
+    findings2.push({ warning: warn, message: warn ? message : `${message} ${keep}` });
   }
-  if (baseMax !== void 0 && max > baseMax) findings2.push({ message: `${title2}: the cap went up from ${baseMax} to ${max}. Caps only go down.` });
+  if (!warn && baseMax !== void 0 && max > baseMax) findings2.push({ message: `${title2}: the cap went up from ${baseMax} to ${max}. Caps only go down.` });
   return findings2;
 };
 var ratio = {
   name: "ratio",
   title: "Proportions",
-  run: ({ head: head2, base: base2, config: config2, baseConfig: baseConfig2 }) => {
+  run: ({ head: head2, base: base2, config: config2, baseConfig: baseConfig2, warnOnLines }) => {
     const parsed = parseRule(config2);
     if ("error" in parsed) return parsed;
     const parsedBase = parseRule(baseConfig2);
@@ -303,10 +308,10 @@ var ratio = {
     for (const measure2 of ["tests", "comments"]) {
       const [max, baseMax] = [rule?.[measure2]?.max, was?.[measure2]?.max];
       if (max === void 0) {
-        if (baseMax !== void 0) findings2.push({ message: `${MEASURES2[measure2].title}: the cap (${baseMax}) was removed. Caps only go down.` });
+        if (!warnOnLines && baseMax !== void 0) findings2.push({ message: `${MEASURES2[measure2].title}: the cap (${baseMax}) was removed. Caps only go down.` });
         continue;
       }
-      findings2.push(...judge3(measure2, now[measure2], before?.[measure2], max, baseMax));
+      findings2.push(...judge3(measure2, now[measure2], before?.[measure2], max, baseMax, warnOnLines));
       rows.push({ cells: [MEASURES2[measure2].title, shown(now[measure2]), before === void 0 ? "" : shown(before[measure2]), String(max)] });
     }
     return { findings: findings2, table: { header: ["", "After this change", "Before", "Cap"], rows } };
@@ -318,11 +323,11 @@ var CHECKS = [limits, conventions, ratio];
 
 // src/core/config.ts
 var CONFIG_PATH = ".github/checks.json";
-var sectionOf = (raw, name2) => {
-  if (raw === void 0) return void 0;
+var sectionOf = (raw2, name2) => {
+  if (raw2 === void 0) return void 0;
   let value;
   try {
-    value = JSON.parse(raw);
+    value = JSON.parse(raw2);
   } catch {
     return { error: `${CONFIG_PATH} is not valid JSON` };
   }
@@ -437,7 +442,7 @@ var env = process.env;
 var name = process.argv[2] ?? "";
 var check = CHECKS.find((c) => c.name === name);
 var escape3 = (text) => text.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
-var annotate = (title2, f) => `::error ${[f.file && `file=${escape3(f.file)}`, f.line && `line=${f.line}`, `title=${escape3(title2)}`].filter(Boolean).join(",")}::${escape3(f.message)}`;
+var annotate = (title2, f) => `::${f.warning ? "warning" : "error"} ${[f.file && `file=${escape3(f.file)}`, f.line && `line=${f.line}`, `title=${escape3(title2)}`].filter(Boolean).join(",")}::${escape3(f.message)}`;
 var fail = (title2, message) => {
   console.log(`::error title=${escape3(title2)}::${escape3(message)}`);
   process.exit(1);
@@ -454,19 +459,22 @@ if (sha !== "" && !/^0+$/.test(sha)) {
     fail(title, `the base commit ${sha} is not in the checkout; check out with fetch-depth: 0`);
   }
 }
-var config = sectionOf(head.read(CONFIG_PATH), name);
+var raw = head.read(CONFIG_PATH);
+var config = sectionOf(raw, name);
 if (isError(config)) fail(title, config.error);
 var baseConfig = base ? sectionOf(base.read(CONFIG_PATH), name) : void 0;
 if (isError(baseConfig)) fail(title, `base ${baseConfig.error}`);
-var context = { head, base, added: () => base ? addedSince(".", sha) : [], config, baseConfig };
+var policy = sectionOf(raw, "linePolicy");
+if (policy !== void 0 && policy !== "warn" && policy !== "error") fail(title, 'linePolicy must be "warn" or "error"');
+var context = { warnOnLines: policy === "warn", head, base, added: () => base ? addedSince(".", sha) : [], config, baseConfig };
 var result = run(context);
 if ("error" in result) fail(title, result.error);
 var { findings, table } = result;
 for (const f of findings) console.log(annotate(title, f));
 var lines2 = [`## ${title}`, ""];
 if (table) lines2.push(`| ${table.header.join(" | ")} |`, `|${table.header.map(() => "---").join("|")}|`, ...table.rows.map((r) => `| ${r.cells.join(" | ")} |`), "");
-lines2.push(findings.length ? findings.map((f) => `- ${f.message}`).join("\n") : "Nothing to fix.", "");
+lines2.push(findings.length ? findings.map((f) => `- ${f.warning ? "**Review:** " : ""}${f.message}`).join("\n") : "Nothing to fix.", "");
 var summary = lines2.join("\n");
 console.log(summary);
 if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
-process.exitCode = findings.length ? 1 : 0;
+process.exitCode = findings.some((f) => !f.warning) ? 1 : 0;

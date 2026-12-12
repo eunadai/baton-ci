@@ -34,22 +34,24 @@ jobs:
 
 ## Checks
 
-- **`limits`**: a cap per path. `maxBytes` and `maxLines` are summed over a folder (non-blank lines), and `maxFileLines` is for each code file under the path, `.` being the whole repository. A change fails when a path goes over its cap, or when it raises or removes a cap of its base: caps only go down. A file already over the cap for one file may stay as it is or shrink, and fails only when it grows, so a repository can adopt the cap before every file fits. A renamed file counts as a new one. A path that does not exist yet passes.
+Set `"linePolicy": "warn"` at the top level of `.github/checks.json` to report line counts and ratios as review warnings. Their thresholds can then change in either direction. Byte caps, config errors and conventions still block. The default (`"error"`) keeps all caps strict. Review changes to this setting with the owner.
+
+- **`limits`**: a cap per path. `maxBytes` and `maxLines` are summed over a folder (non-blank lines), and `maxFileLines` is for each code file under the path, `.` being the whole repository. In strict mode a change fails when a path goes over its cap, or when it raises or removes a cap of its base: caps only go down. A file already over the cap for one file may stay as it is or shrink, and fails only when it grows, so a repository can adopt the cap before every file fits. A renamed file counts as a new one. Missing paths pass.
 - **`conventions`**: reads only the lines a change adds.
   - A new identifier with a Portuguese word fails (`CartaoPagamento`). The words come from a short list of the ones common in code; words English shares (`data`, `total`, `base`) are left out, so English code never fails. A name the base's code already has passes: existing code is not renamed.
   - A comment that carries history fails: a date, a pull request or issue number, a commit, and the ticket prefixes and names the config lists.
   - It reads line by line, with no parser: text in strings is skipped, and the inner lines of a multi-line string or comment are read as code.
   - Config, taken from the base so a change cannot loosen its own rule: `extraWords`, `allowedWords`, `ticketPrefixes`, `names` and `ignore` (globs).
 
-- **`ratio`**: two proportions over the whole repository as the change leaves it, both against the code lines of the logic (the code files that are not tests): the lines of the test files, and the comment lines of the logic. Above its cap, a proportion cannot go up: a change that takes tests or comments out always passes, and one that adds them faster than the logic they serve does not. Under the cap, they are free to grow up to it. On a first push, with nothing to compare with, the cap applies as it is.
+- **`ratio`**: two proportions over the whole repository as the change leaves it, both against the code lines of the logic (the code files that are not tests): the lines of the test files, and the comment lines of the logic. A rising ratio over its cap triggers a finding. On a first push, with nothing to compare with, the cap applies as it is.
   - It measures volume, in the tracked files of the repository itself: a file's kind is its path, and only code files count. A comment line is a line that starts with a comment marker, read with no parser: a comment after code on the same line is not one.
-  - Config: `tests` (`files`, the globs of the test files, and `max`), `comments` (`max`) and `ignore` (globs left out of both, such as bundles and generated code). Either cap can be set alone. A cap only goes down, and what counts as a test, and what is ignored, is read from the base. Changing those globs is still a way to loosen the rule: treat a change to this file as the owner's call.
+  - Config: `tests` (`files`, the globs of the test files, and `max`), `comments` (`max`) and `ignore` (globs left out of both, such as bundles and generated code). Either cap can be set alone. The base supplies test and ignore globs.
 
 On a pull request the checks read the result of merging the change into its base, so what passes is what lands. Callers trigger on `pull_request` and `push`. A first push has no base, and the diff-based checks pass.
 
 ## Security
 
-A second reusable workflow, with no rules of its own: it runs two existing tools, each pinned to a release and checked against that release's checksum.
+Two pinned tools with verified checksums.
 
 ```yaml
 jobs:
