@@ -65,6 +65,13 @@ describe("run", () => {
     const result = ratio.run({ head: tree(head), base: tree(LINES), added: () => [], config, baseConfig })
     return "error" in result ? [result.error] : result.findings.map((f) => f.message)
   }
+  it("reports higher ratios for review without blocking threshold changes", () => {
+    const config = { tests: { ...RULE.tests, max: 1.1 } }
+    const result = ratio.run({ head: tree(more), base: tree(LINES), added: () => [], config, baseConfig: RULE, warnOnLines: true })
+    if ("error" in result) throw Error(result.error)
+    expect(result.findings.map((f) => f.warning)).toEqual([true])
+  })
+
   const strict = { ...RULE, tests: { ...RULE.tests, max: 0.1 } }
 
   it.each([

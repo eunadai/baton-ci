@@ -1,7 +1,7 @@
 // Pure rule: what the caps check reports for each tree and each change of caps. Each row is a way a piece could
 // grow back unnoticed; if a row fails, the catraca has a hole.
 import { describe, expect, it } from "vitest"
-import { type Caps, codeUnder, judge, judgeFiles, parseCaps, type Size, sizeOf } from "../src/checks/limits.js"
+import { type Caps, codeUnder, limits, judge, judgeFiles, parseCaps, type Size, sizeOf } from "../src/checks/limits.js"
 
 const caps: Caps = { "WORKFLOW.md": { maxBytes: 100 }, dispatcher: { maxLines: 10 } }
 const size = (maxBytes: number, maxLines: number): Size => ({ maxBytes, maxLines })
@@ -61,4 +61,21 @@ it("codeUnder gives the code files of a path, and of the whole repository for a 
   const lines = new Map(Object.entries({ "src/a.ts": 10, "src/deep/b.ts": 20, "src/data.json": 900, "srcs/c.ts": 30, "README.md": 40 }).map(([file, all]) => [file, { all, comments: 0 }]))
   for (const path of ["src", "src/", "./src"]) expect(Object.fromEntries(codeUnder(lines, path))).toEqual({ "src/a.ts": 10, "src/deep/b.ts": 20 })
   expect([...codeUnder(lines, ".").keys()].sort()).toEqual(["src/a.ts", "src/deep/b.ts", "srcs/c.ts"])
+})
+
+// Contract: byte budgets still fail a run that also has line warnings.
+it.each([
+  [undefined, 0, 7],
+  [true, 2, 3],
+] as const)("mixed limits with warnOnLines=%s", (warnOnLines, warnings, errors) => {
+  const head = {
+    read: () => "aa\nbb", files: () => ["a.ts"], mentions: () => false,
+    lines: () => new Map([["a.ts", { all: 2, comments: 0 }]]),
+  }
+  const config = { "a.ts": { maxLines: 1, maxBytes: 3, maxFileLines: 1 } }
+  const baseConfig = { "a.ts": { maxBytes: 2 }, old: { maxBytes: 1, maxLines: 1, maxFileLines: 1 } }
+  const result = limits.run({ head, base: undefined, added: () => [], config, baseConfig, warnOnLines })
+  if ("error" in result) throw Error(result.error)
+  expect(result.findings.filter((f) => f.warning)).toHaveLength(warnings)
+  expect(result.findings.filter((f) => !f.warning)).toHaveLength(errors)
 })

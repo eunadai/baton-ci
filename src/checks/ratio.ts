@@ -3,7 +3,7 @@ import { matcher } from "../core/glob.js"
 import { languageOf } from "../core/source.js"
 
 // Two proportions against the code lines of the logic (the code files that are not tests): the lines of the test
-// files, and the comment lines of the logic. Above its cap a proportion cannot go up, and a cap only goes down.
+// files, and the comment lines of the logic. A rising proportion above its threshold is reported even in warning mode.
 
 export interface Rule {
   readonly ignore: ReadonlyArray<string>
@@ -68,21 +68,22 @@ const higher = (now: Proportion, before: Proportion): boolean => {
 }
 const shown = ({ part, whole }: Proportion): string => `${whole === 0 ? (part === 0 ? "0" : "all of it") : (part / whole).toFixed(3)} (${part} over ${whole})`
 
-export const judge = (measure: Measure, now: Proportion, before: Proportion | undefined, max: number, baseMax: number | undefined): ReadonlyArray<Finding> => {
+export const judge = (measure: Measure, now: Proportion, before: Proportion | undefined, max: number, baseMax: number | undefined, warn = false): ReadonlyArray<Finding> => {
   const { title, part, whole, keep } = MEASURES[measure]
   const findings: Array<Finding> = []
   if (over(now, max) && (before === undefined || higher(now, before))) {
     const from = before === undefined ? "" : `, up from ${shown(before)}`
-    findings.push({ message: `${part} are ${shown(now)} lines per line of ${whole}${from}, over the cap of ${max}. ${keep}` })
+    const message = `${part} are ${shown(now)} lines per line of ${whole}${from}, over the cap of ${max}.`
+    findings.push({ warning: warn, message: warn ? message : `${message} ${keep}` })
   }
-  if (baseMax !== undefined && max > baseMax) findings.push({ message: `${title}: the cap went up from ${baseMax} to ${max}. Caps only go down.` })
+  if (!warn && baseMax !== undefined && max > baseMax) findings.push({ message: `${title}: the cap went up from ${baseMax} to ${max}. Caps only go down.` })
   return findings
 }
 
 export const ratio: Check = {
   name: "ratio",
   title: "Proportions",
-  run: ({ head, base, config, baseConfig }) => {
+  run: ({ head, base, config, baseConfig, warnOnLines }) => {
     const parsed = parseRule(config)
     if ("error" in parsed) return parsed
     const parsedBase = parseRule(baseConfig)
@@ -98,10 +99,10 @@ export const ratio: Check = {
     for (const measure of ["tests", "comments"] as const) {
       const [max, baseMax] = [rule?.[measure]?.max, was?.[measure]?.max]
       if (max === undefined) {
-        if (baseMax !== undefined) findings.push({ message: `${MEASURES[measure].title}: the cap (${baseMax}) was removed. Caps only go down.` })
+        if (!warnOnLines && baseMax !== undefined) findings.push({ message: `${MEASURES[measure].title}: the cap (${baseMax}) was removed. Caps only go down.` })
         continue
       }
-      findings.push(...judge(measure, now[measure], before?.[measure], max, baseMax))
+      findings.push(...judge(measure, now[measure], before?.[measure], max, baseMax, warnOnLines))
       rows.push({ cells: [MEASURES[measure].title, shown(now[measure]), before === undefined ? "" : shown(before[measure]), String(max)] })
     }
     return { findings, table: { header: ["", "After this change", "Before", "Cap"], rows } }

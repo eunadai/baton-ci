@@ -34,10 +34,12 @@ export interface Context {
   // This check's section of the config, in the head and in the base.
   readonly config: unknown
   readonly baseConfig: unknown
+  readonly warnOnLines?: boolean
 }
 
 export interface Finding {
   readonly message: string
+  readonly warning?: boolean
   readonly file?: string
   readonly line?: number
 }

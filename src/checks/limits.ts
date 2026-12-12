@@ -2,7 +2,7 @@ import type { Check, Finding, Lines, Tree } from "../core/check.js"
 import { languageOf } from "../core/source.js"
 
 // A cap per path: on its bytes or non-blank lines, summed over a folder, or on the lines of each code file under
-// it. Caps only go down, so a piece can shrink but never grow back past what it reached.
+// it. Byte caps stay strict even when line counts are advisory.
 
 const SUMS = ["maxBytes", "maxLines"] as const
 const MEASURES = [...SUMS, "maxFileLines"] as const
@@ -44,28 +44,32 @@ export const codeUnder = (lines: ReadonlyMap<string, Lines>, path: string): File
 }
 
 // Only a new file or one that grew fails, so a repository can adopt a cap before every file fits.
-export const judgeFiles = (cap: number, now: Files, before: Files | undefined): ReadonlyArray<Finding> =>
+export const judgeFiles = (cap: number, now: Files, before: Files | undefined, warn = false): ReadonlyArray<Finding> =>
   [...now].flatMap(([file, lines]) => {
     const was = before?.get(file)
     if (lines <= cap || (was !== undefined && lines <= was)) return []
     const from = was === undefined ? "" : `, up from ${was}`
-    return [{ file, message: `${file}: ${lines} lines${from}, over the cap of ${cap} for one file. Split it by what it does, or take something out.` }]
+    const message = `${file}: ${lines} lines${from}, over the cap of ${cap} for one file.`
+    return [{ file, warning: warn, message: warn ? message : `${message} Split it by what it does, or take something out.` }]
   })
 
-export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps): ReadonlyArray<Finding> => {
+export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps, warn = false): ReadonlyArray<Finding> => {
   const findings: Array<Finding> = []
   for (const [path, measures] of Object.entries(caps)) {
     const size = sizes.get(path)
     for (const m of SUMS) {
       const cap = measures[m]
-      if (cap !== undefined && size !== undefined && size[m] > cap)
-        findings.push({ file: path, message: `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}. Take something out before adding.` })
+      if (cap !== undefined && size !== undefined && size[m] > cap) {
+        const warning = warn && m === "maxLines"
+        const message = `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}.`
+        findings.push({ file: path, warning, message: warning ? message : `${message} Take something out before adding.` })
+      }
     }
   }
   for (const [path, measures] of Object.entries(base)) {
     for (const m of MEASURES) {
       const from = measures[m]
-      if (from === undefined) continue
+      if (from === undefined || (warn && m !== "maxBytes")) continue
       const to = caps[path]?.[m]
       if (to === undefined) findings.push({ message: `${path}: the cap on ${UNIT[m]} (${from}) was removed. Caps only go down.` })
       else if (to > from) findings.push({ message: `${path}: the cap on ${UNIT[m]} went up from ${from} to ${to}. Caps only go down.` })
@@ -77,7 +81,7 @@ export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps):
 export const limits: Check = {
   name: "limits",
   title: "Size caps",
-  run: ({ head, base, config, baseConfig }) => {
+  run: ({ head, base, config, baseConfig, warnOnLines }) => {
     const parsed = parseCaps(config)
     if ("error" in parsed) return parsed
     const parsedBase = parseCaps(baseConfig)
@@ -89,14 +93,14 @@ export const limits: Check = {
     }))
     const perFile = Object.values(caps).some((measures) => measures.maxFileLines !== undefined)
     const [nowLines, beforeLines] = perFile ? [head.lines(), base?.lines()] : [new Map<string, Lines>(), undefined]
-    const findings = [...judge(caps, sizes, parsedBase.caps)]
+    const findings = [...judge(caps, sizes, parsedBase.caps, warnOnLines)]
     const rows = []
     for (const [path, measures] of Object.entries(caps)) {
       for (const m of SUMS) if (measures[m] !== undefined) rows.push({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${measures[m]} ${UNIT[m]}`] })
       const cap = measures.maxFileLines
       if (cap === undefined) continue
       const now = codeUnder(nowLines, path)
-      findings.push(...judgeFiles(cap, now, beforeLines === undefined ? undefined : codeUnder(beforeLines, path)))
+      findings.push(...judgeFiles(cap, now, beforeLines === undefined ? undefined : codeUnder(beforeLines, path), warnOnLines))
       const largest = [...now].sort((a, b) => b[1] - a[1])[0]
       rows.push({ cells: [path, largest === undefined ? "no code" : `${largest[1]} in ${largest[0]}`, `${cap} ${UNIT.maxFileLines}`] })
     }
