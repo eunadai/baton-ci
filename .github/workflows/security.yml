@@ -3,6 +3,11 @@ name: security
 
 on:
   workflow_call:
+    inputs:
+      grouped:
+        description: Run both scanners in one job
+        type: boolean
+        default: false
 
 # Each tool is pinned to a release and checked against the checksum that release publishes.
 env:
@@ -13,10 +18,12 @@ env:
 
 jobs:
   secrets:
+    name: ${{ inputs.grouped && 'scans' || 'secrets' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -45,16 +52,9 @@ jobs:
             echo "::warning title=Security exception::This change adds or edits a security exception. It needs the owner's approval."
           fi
 
-  dependencies:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
       - name: osv-scanner
-        run: |
+        if: ${{ !cancelled() && inputs.grouped && steps.checkout.outcome == 'success' }}
+        run: &scan |
           curl -sSfL -o "$RUNNER_TEMP/osv-scanner" "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
           echo "${OSV_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/osv-scanner"
@@ -65,3 +65,15 @@ jobs:
           # when a file was there and could not be read.
           if [ "$code" -eq 128 ] && ! grep -q "Error during extraction" "$RUNNER_TEMP/osv.log"; then exit 0; fi
           exit "$code"
+
+  dependencies:
+    if: ${{ !inputs.grouped }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: osv-scanner
+        run: *scan

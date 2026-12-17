@@ -34,6 +34,8 @@ jobs:
 
 ## Checks
 
+Use `checks: '["quality"]'` for limits, conventions and ratio together and `grouped: true` on security for one `scans` job.
+
 Set `"linePolicy": "warn"` at the top level of `.github/checks.json` to report line counts and ratios as review warnings. Their thresholds can then change in either direction. Byte caps, config errors and conventions still block. The default (`"error"`) keeps all caps strict. Review changes to this setting with the owner.
 
 - **`limits`**: a cap per path. `maxBytes` and `maxLines` are summed over a folder (non-blank lines), and `maxFileLines` is for each code file under the path, `.` being the whole repository. In strict mode a change fails when a path goes over its cap, or when it raises or removes a cap of its base: caps only go down. A file already over the cap for one file may stay as it is or shrink, and fails only when it grows, so a repository can adopt the cap before every file fits. A renamed file counts as a new one. Missing paths pass.
