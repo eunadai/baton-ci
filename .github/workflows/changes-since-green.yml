@@ -1,0 +1,56 @@
+# Reusable. The caller grants contents: read and actions: read.
+name: changes since green
+
+on:
+  workflow_call:
+    inputs:
+      ignore:
+        description: JSON list of regexes (ERE) of the paths that do not count as a change
+        type: string
+        default: '["^docs/", "\\.md$"]'
+    outputs:
+      changed:
+        description: "'true' when something that counts changed since the last green run"
+        value: ${{ jobs.changes.outputs.changed }}
+      base:
+        description: Commit of the last green run of the calling workflow, or empty
+        value: ${{ jobs.changes.outputs.base }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+      base: ${{ steps.diff.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: changes
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+          IGNORE: ${{ inputs.ignore }}
+        run: |
+          decide() {
+            echo "changed=$1" >> "$GITHUB_OUTPUT"
+            echo "$2" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          # In a called workflow, github.workflow_ref names the caller.
+          file=${WORKFLOW_REF%@*}
+          file=${file##*/}
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$file/runs?branch=$BRANCH&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then decide true "Started by hand: always runs."; fi
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2> /dev/null; then decide true "No earlier green run in the history: runs."; fi
+          pattern=$(jq -r 'join("|")' <<< "$IGNORE")
+          # --no-renames: a file moved into an ignored folder still counts under its old path.
+          files=$(git diff --name-only --no-renames "$base" HEAD)
+          counted=$(grep -vE "${pattern:-^$}" <<< "$files" | grep -c . || true)
+          if [ "$counted" -gt 0 ]; then decide true "$counted file(s) changed since the last green run (${base:0:7}): runs."; fi
+          decide false "Nothing that counts changed since the last green run (${base:0:7}): skipped."

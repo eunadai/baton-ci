@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { type Config, conventions, judge, parseConfig } from "../src/checks/conventions.js"
+import { type Config, conventions, judge, judgeBlocks, parseConfig } from "../src/checks/conventions.js"
 import type { Tree } from "../src/core/check.js"
 
 const check = (file: string, text: string, config: Config = {}, known: ReadonlyArray<string> = []) =>
@@ -43,6 +43,7 @@ describe("comments", () => {
     ["a commit", "a.sh", "# broken by commit 1a2b3c4d", [history("a commit", "commit 1a2b3c4d")]],
     ["a ticket of the project", "a.yml", "# tkt-90: retry twice", [history("a ticket", "tkt-90")]],
     ["a name of the project", "a.ts", "// Ana Lima asked for this", [history("a name", "Ana Lima")]],
+    ["a name inside a path or a package", "a.ts", "// see docs/ana lima.md and @ana lima/core", []],
     ["the same things in code, not in a comment", "a.ts", 'const since = "2026-01-31"; open("PR #12")', []],
     ["a standard that looks like a ticket", "a.ts", "// encoded as UTF-8, hashed with SHA-256, CSS color #333", []],
     ["a fraction and a version", "a.ts", "// keeps 1/3 of the rows, needs node 22.1", []],
@@ -51,13 +52,34 @@ describe("comments", () => {
   })
 })
 
+// Pure rule: which comment blocks are too long, with a cap of three lines.
+describe("comment length", () => {
+  const long = (size: number) => `A comment has ${size} lines, over the 3 allowed. Keep the why the code cannot show, or let the code say it.`
+  it.each([
+    ["at the cap", "a.ts", ["// a", "// b", "// c", "x()"], [1], []],
+    ["over the cap, one line added to it", "a.ts", ["x()", "// a", "// b", "// c", "// d"], [5], [[2, long(4)]]],
+    ["over the cap, but the change adds only code", "a.ts", ["// a", "// b", "// c", "// d", "x()"], [5], []],
+    ["two short blocks apart", "a.ts", ["// a", "// b", "", "// c", "// d"], [1, 2, 4, 5], []],
+    ["a block comment without stars, delimiters left out", "a.ts", ["/*", "a", "b", "c", "*/"], [1, 2, 3, 4, 5], []],
+    ["a block comment over the cap", "a.tsx", ["/**", " * a", " * b", " * c", " * d", " */", "x()"], [4], [[1, long(4)]]],
+    ["comments after code", "a.ts", ["a() // a", "b() // b", "c() // c", "d() // d"], [1, 2, 3, 4], []],
+    ["python, with its first line for the shell", "a.py", ["#!/usr/bin/env python3", "# a", "# b", "# c"], [1, 2, 3, 4], []],
+    ["a licence header", "a.ts", ["// Copyright Example", "// a", "// b", "// c"], [1, 2, 3, 4], []],
+    ["a language with plain text", "ci.yml", ["# a", "# b", "# c", "# d"], [1, 2, 3, 4], []],
+  ])("%s", (_, file, lines, added, expected) => {
+    expect(judgeBlocks(file, lines.join("\n"), new Set(added), 3).map((f) => [f.line, f.message])).toEqual(expected)
+  })
+})
+
 // Contract: the config callers write. A wrong one fails loudly instead of passing as "no rules".
 it.each([
   [undefined, { config: {} }],
   [{ ignore: ["dist/**"] }, { config: { ignore: ["dist/**"] } }],
   [[], { error: "conventions must be an object" }],
-  [{ words: [] }, { error: 'conventions: unknown key "words", use extraWords, allowedWords, ticketPrefixes, names, ignore' }],
+  [{ words: [] }, { error: 'conventions: unknown key "words", use extraWords, allowedWords, ticketPrefixes, names, ignore, maxCommentLines' }],
   [{ names: "Ana" }, { error: "conventions.names must be a list of words" }],
+  [{ maxCommentLines: 3 }, { config: { maxCommentLines: 3 } }],
+  [{ maxCommentLines: "3" }, { error: "conventions.maxCommentLines must be a whole number, one or more" }],
   [{ ticketPrefixes: ["A-B"] }, { error: "conventions.ticketPrefixes take letters and digits only" }],
 ])("parseConfig %j", (value, expected) => {
   expect(parseConfig(value)).toEqual(expected)

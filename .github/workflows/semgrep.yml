@@ -1,0 +1,58 @@
+# Reusable. The caller grants contents: read.
+name: semgrep
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: Semgrep rulesets, separated by spaces
+        type: string
+        default: p/default
+      ref:
+        description: Ref of eunadai/baton-ci that the pinned requirements come from
+        type: string
+        default: v1
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The head, not the merge commit, so what the base brought is not a finding of the change.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: project
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: eunadai/baton-ci
+          ref: ${{ inputs.ref }}
+          path: baton-ci
+          sparse-checkout: tools
+          persist-credentials: false
+      - name: install
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r baton-ci/tools/semgrep-requirements.txt
+          echo "$RUNNER_TEMP/semgrep/bin" >> "$GITHUB_PATH"
+      # On a pull request only what the change adds is a finding; on any other event the whole tree is read.
+      - name: semgrep
+        working-directory: project
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CONFIGS: ${{ inputs.config }}
+        run: |
+          args=()
+          read -ra configs <<< "$CONFIGS"
+          for config in "${configs[@]}"; do args+=(--config "$config"); done
+          if [ -n "$BASE_SHA" ]; then
+            base=$(git merge-base "$BASE_SHA" HEAD)
+            args+=(--baseline-commit "$base")
+            added=$(git diff --unified=0 "$base" HEAD | grep -ciE '^\+.*nosem(grep)?\b' || true)
+            if [ "$added" -gt 0 ] || ! git diff --quiet "$base" HEAD -- .semgrepignore '**/.semgrepignore'; then
+              echo "::warning title=Security exception::This change adds or edits a Semgrep exception. It needs the owner's approval."
+            fi
+          fi
+          semgrep scan --error --metrics=off --disable-version-check "${args[@]}"
