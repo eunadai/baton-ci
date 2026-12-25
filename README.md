@@ -43,8 +43,7 @@ Set `"linePolicy": "warn"` at the top level of `.github/checks.json` to report l
   - A new identifier with a Portuguese word fails (`CartaoPagamento`). The words come from a short list of the ones common in code; words English shares (`data`, `total`) are left out. A name the base's code already has passes: existing code is not renamed.
   - A comment that carries history fails: a date, a pull request or issue number, a commit, and the ticket prefixes and names the config lists.
   - It has no parser: text in strings is skipped, and the inner lines of a multi-line string or comment are read as code.
-  - With `maxCommentLines`, a longer comment block the change touches fails. A licence at the top of a file is left out.
-  - Config, taken from the base: `extraWords`, `allowedWords`, `ticketPrefixes`, `names`, `maxCommentLines` and `ignore` (globs).
+  - Config, taken from the base: `extraWords`, `allowedWords`, `ticketPrefixes`, `names` and `ignore` (globs).
 
 - **`ratio`**: two proportions over the whole repository as the change leaves it, both against the code lines of the logic (the code files that are not tests): the lines of the test files, and the comment lines of the logic. A rising ratio over its cap triggers a finding. On a first push, with nothing to compare with, the cap applies as it is.
   - It measures volume in the tracked code files: a file's kind is its path. A comment line starts with a comment marker, so a comment after code is not one.

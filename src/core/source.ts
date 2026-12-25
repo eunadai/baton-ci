@@ -63,33 +63,3 @@ export const splitLine = (text: string, language: Language): { readonly code: st
   }
   return { code, comment }
 }
-
-export interface CommentBlock {
-  readonly line: number
-  // One entry per line of the file; the delimiters of a block comment alone on a line are counted out of `size`.
-  readonly lines: ReadonlyArray<string>
-  readonly size: number
-}
-
-const DELIMITER = /^(?:\/\*+|\*+\/)$/
-
-// Runs of lines that are only a comment. A comment after code is not part of one.
-export const commentBlocks = (text: string, language: Language): ReadonlyArray<CommentBlock> => {
-  const blocks: Array<CommentBlock> = []
-  let run: Array<string> = []
-  let open = false
-  const close = (end: number) => {
-    if (run.length > 0) blocks.push({ line: end - run.length + 1, lines: run, size: run.filter((l) => l !== "" && !DELIMITER.test(l)).length })
-    run = []
-  }
-  const all = text.split("\n")
-  all.forEach((raw, i) => {
-    const line = raw.trim()
-    const opens = !open && language.comment === "//" && /^\{?\/\*/.test(line)
-    if (open || opens || (line.startsWith(language.comment) && !(i === 0 && line.startsWith("#!")))) run.push(line)
-    else close(i)
-    if (open || opens) open = !line.slice(opens ? line.indexOf("/*") + 2 : 0).includes("*/")
-  })
-  close(all.length)
-  return blocks
-}

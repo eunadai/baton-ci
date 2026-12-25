@@ -61,26 +61,6 @@ var splitLine = (text, language) => {
   }
   return { code, comment };
 };
-var DELIMITER = /^(?:\/\*+|\*+\/)$/;
-var commentBlocks = (text, language) => {
-  const blocks = [];
-  let run2 = [];
-  let open = false;
-  const close = (end) => {
-    if (run2.length > 0) blocks.push({ line: end - run2.length + 1, lines: run2, size: run2.filter((l) => l !== "" && !DELIMITER.test(l)).length });
-    run2 = [];
-  };
-  const all = text.split("\n");
-  all.forEach((raw2, i) => {
-    const line = raw2.trim();
-    const opens = !open && language.comment === "//" && /^\{?\/\*/.test(line);
-    if (open || opens || line.startsWith(language.comment) && !(i === 0 && line.startsWith("#!"))) run2.push(line);
-    else close(i);
-    if (open || opens) open = !line.slice(opens ? line.indexOf("/*") + 2 : 0).includes("*/");
-  });
-  close(all.length);
-  return blocks;
-};
 
 // src/checks/portuguese.ts
 var WORDS = new Set(
@@ -110,11 +90,7 @@ var parseConfig = (value) => {
   if (value === void 0) return { config: {} };
   if (typeof value !== "object" || value === null || Array.isArray(value)) return { error: "conventions must be an object" };
   for (const [key, list] of Object.entries(value)) {
-    if (key === "maxCommentLines") {
-      if (!Number.isInteger(list) || list < 1) return { error: "conventions.maxCommentLines must be a whole number, one or more" };
-      continue;
-    }
-    if (!KEYS.includes(key)) return { error: `conventions: unknown key "${key}", use ${KEYS.join(", ")}, maxCommentLines` };
+    if (!KEYS.includes(key)) return { error: `conventions: unknown key "${key}", use ${KEYS.join(", ")}` };
     if (!Array.isArray(list) || list.some((item) => typeof item !== "string" || item === "")) return { error: `conventions.${key} must be a list of words` };
     if (key === "ticketPrefixes" && list.some((item) => !/^[A-Za-z][A-Za-z0-9]*$/.test(item))) return { error: "conventions.ticketPrefixes take letters and digits only" };
   }
@@ -129,12 +105,6 @@ var historyRules = (config2) => [
   ...config2.ticketPrefixes?.length ? [["a ticket", new RegExp(`\\b(?:${anyOf(config2.ticketPrefixes)})-\\d+\\b`, "i")]] : [],
   ...config2.names?.length ? [["a name", new RegExp(`(?<![\\p{L}\\p{N}_@/.-])(?:${anyOf(config2.names)})(?![\\p{L}\\p{N}_/-]|\\.\\w)`, "iu")]] : []
 ];
-var LICENCE = /\b(?:copyright|licen[cs]ed?|SPDX-License-Identifier)\b/i;
-var judgeBlocks = (file, text, added, max) => {
-  const language = languageOf(file);
-  if (!language?.identifiers) return [];
-  return commentBlocks(text, language).filter(({ line, lines: lines3, size }) => size > max && lines3.some((_, i) => added.has(line + i)) && !(line <= 2 && LICENCE.test(lines3.join(" ")))).map(({ line, size }) => ({ file, line, message: `A comment has ${size} lines, over the ${max} allowed. Keep the why the code cannot show, or let the code say it.` }));
-};
 var IDENTIFIER = /[\p{L}_$][\p{L}\p{N}_$]*/gu;
 var judge = (lines3, config2, known) => {
   const ignored = matcher(config2.ignore ?? []);
@@ -166,19 +136,12 @@ var conventions = {
   title: "Conventions",
   // The config comes from the base, so a change cannot loosen the rule it is judged by. The head's is still
   // checked: an invalid one that got in would fail every later change, the one that fixes it included.
-  run: ({ head: tree, base: base2, added, config: config2, baseConfig: baseConfig2 }) => {
+  run: ({ base: base2, added, config: config2, baseConfig: baseConfig2 }) => {
     const head2 = parseConfig(config2);
     if ("error" in head2) return head2;
     const parsed = base2 ? parseConfig(baseConfig2) : head2;
     if ("error" in parsed) return { error: `base config: ${parsed.error}` };
-    const lines3 = added();
-    const findings2 = judge(lines3, parsed.config, (identifier) => base2?.mentions(identifier) ?? false);
-    const max = parsed.config.maxCommentLines;
-    if (max === void 0) return { findings: findings2 };
-    const ignored = matcher(parsed.config.ignore ?? []);
-    const byFile = Map.groupBy(lines3, ({ file }) => file);
-    const blocks = [...byFile].flatMap(([file, own]) => ignored(file) ? [] : judgeBlocks(file, tree.read(file) ?? "", new Set(own.map(({ line }) => line)), max));
-    return { findings: [...findings2, ...blocks] };
+    return { findings: judge(added(), parsed.config, (identifier) => base2?.mentions(identifier) ?? false) };
   }
 };
 
