@@ -1,0 +1,36 @@
+# For semgrep-requirements.txt only. Try a newer Semgrep before extending a date.
+
+[[IgnoredVulns]]
+id = "GHSA-5h93-6whr-6q8j"
+effectiveUntil = 2027-03-01
+reason = "Semgrep pins this mcp. Only its MCP server uses it, and semgrep.yml runs nothing but `semgrep scan`."
+
+[[IgnoredVulns]]
+id = "GHSA-84m7-p3x7-pcfv"
+effectiveUntil = 2027-03-01
+reason = "Semgrep pins this mcp. Only its MCP server uses it, and semgrep.yml runs nothing but `semgrep scan`."
+
+[[IgnoredVulns]]
+id = "GHSA-qx49-fqc8-xw99"
+effectiveUntil = 2027-03-01
+reason = "Semgrep pins this mcp. Only its MCP server uses it, and semgrep.yml runs nothing but `semgrep scan`."
+
+[[IgnoredVulns]]
+id = "GHSA-rwrf-2pqf-9j8j"
+effectiveUntil = 2027-03-01
+reason = "Semgrep pins this mcp. Only its MCP server uses it, and semgrep.yml runs nothing but `semgrep scan`."
+
+[[IgnoredVulns]]
+id = "GHSA-w4fh-qvv9-3v23"
+effectiveUntil = 2027-03-01
+reason = "Semgrep pins this mcp. Only its MCP server uses it, and semgrep.yml runs nothing but `semgrep scan`."
+
+[[IgnoredVulns]]
+id = "GHSA-53pm-wgxf-c6qf"
+effectiveUntil = 2027-03-01
+reason = "Semgrep pins wcmatch 8. A crafted file name can only make the scan slow, and the job has a time limit."
+
+[[IgnoredVulns]]
+id = "GHSA-5fhc-4v76-7q52"
+effectiveUntil = 2027-03-01
+reason = "Semgrep pins wcmatch 8. A crafted file name can only make the scan slow, and the job has a time limit."

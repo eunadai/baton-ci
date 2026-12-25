@@ -28,7 +28,7 @@ const historyRules = (config: Config): ReadonlyArray<readonly [string, RegExp]> 
   ["a pull request or issue number", /\b(?:PR|MR|pull request|issue)\s*#?\d+\b|\(#\d+\)|[\w.-]+\/[\w.-]+#\d+\b/i],
   ["a commit", /\bcommit\s+[0-9a-f]{7,40}\b/i],
   ...(config.ticketPrefixes?.length ? [["a ticket", new RegExp(`\\b(?:${anyOf(config.ticketPrefixes)})-\\d+\\b`, "i")] as const] : []),
-  ...(config.names?.length ? [["a name", new RegExp(`(?<![\\p{L}\\p{N}_])(?:${anyOf(config.names)})(?![\\p{L}\\p{N}_])`, "iu")] as const] : []),
+  ...(config.names?.length ? [["a name", new RegExp(`(?<![\\p{L}\\p{N}_@/.-])(?:${anyOf(config.names)})(?![\\p{L}\\p{N}_/-]|\\.\\w)`, "iu")] as const] : []),
 ]
 
 const IDENTIFIER = /[\p{L}_$][\p{L}\p{N}_$]*/gu

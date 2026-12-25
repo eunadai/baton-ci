@@ -44,7 +44,7 @@ describe("comments", () => {
     ["a ticket of the project", "a.yml", "# tkt-90: retry twice", [history("a ticket", "tkt-90")]],
     ["a name of the project", "a.ts", "// Ana Lima asked for this", [history("a name", "Ana Lima")]],
     ["the same things in code, not in a comment", "a.ts", 'const since = "2026-01-31"; open("PR #12")', []],
-    ["a standard that looks like a ticket", "a.ts", "// encoded as UTF-8, hashed with SHA-256, CSS color #333", []],
+    ["a standard like a ticket, a name in a path or a package", "a.ts", "// UTF-8, SHA-256, CSS color #333, docs/ana lima.md, @ana lima/core", []],
     ["a fraction and a version", "a.ts", "// keeps 1/3 of the rows, needs node 22.1", []],
   ])("%s", (_, file, text, expected) => {
     expect(check(file, text, config)).toEqual(expected)

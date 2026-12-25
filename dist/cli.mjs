@@ -103,7 +103,7 @@ var historyRules = (config2) => [
   ["a pull request or issue number", /\b(?:PR|MR|pull request|issue)\s*#?\d+\b|\(#\d+\)|[\w.-]+\/[\w.-]+#\d+\b/i],
   ["a commit", /\bcommit\s+[0-9a-f]{7,40}\b/i],
   ...config2.ticketPrefixes?.length ? [["a ticket", new RegExp(`\\b(?:${anyOf(config2.ticketPrefixes)})-\\d+\\b`, "i")]] : [],
-  ...config2.names?.length ? [["a name", new RegExp(`(?<![\\p{L}\\p{N}_])(?:${anyOf(config2.names)})(?![\\p{L}\\p{N}_])`, "iu")]] : []
+  ...config2.names?.length ? [["a name", new RegExp(`(?<![\\p{L}\\p{N}_@/.-])(?:${anyOf(config2.names)})(?![\\p{L}\\p{N}_/-]|\\.\\w)`, "iu")]] : []
 ];
 var IDENTIFIER = /[\p{L}_$][\p{L}\p{N}_$]*/gu;
 var judge = (lines3, config2, known) => {
