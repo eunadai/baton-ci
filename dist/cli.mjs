@@ -180,7 +180,7 @@ var judgeFiles = (cap, now, before, warn = false) => [...now].flatMap(([file, li
   const message = `${file}: ${lines3} lines${from}, over the cap of ${cap} for one file.`;
   return [{ file, warning: warn, message: warn ? message : `${message} Split it by what it does, or take something out.` }];
 });
-var judge2 = (caps, sizes, base2, warn = false) => {
+var judge2 = (caps, sizes, base2, warn = false, before = /* @__PURE__ */ new Map()) => {
   const findings2 = [];
   for (const [path, measures] of Object.entries(caps)) {
     const size = sizes.get(path);
@@ -188,7 +188,10 @@ var judge2 = (caps, sizes, base2, warn = false) => {
       const cap = measures[m];
       if (cap !== void 0 && size !== void 0 && size[m] > cap) {
         const warning = warn && m === "maxLines";
-        const message = `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}.`;
+        const was = warning ? before.get(path)?.[m] : void 0;
+        if (was !== void 0 && size[m] <= was) continue;
+        const from = was === void 0 ? "" : `, up from ${was}`;
+        const message = `${path}: ${size[m]} ${UNIT[m]}${from}, over its cap of ${cap}.`;
         findings2.push({ file: path, warning, message: warning ? message : `${message} Take something out before adding.` });
       }
     }
@@ -213,13 +216,14 @@ var limits = {
     const parsedBase = parseCaps(baseConfig2);
     if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` };
     const { caps } = parsed;
-    const sizes = new Map(Object.entries(caps).flatMap(([path, measures]) => {
-      const size = SUMS.some((m) => measures[m] !== void 0) ? measure(head2, path) : void 0;
+    const sizesIn = (tree) => new Map(Object.entries(caps).flatMap(([path, measures]) => {
+      const size = SUMS.some((m) => measures[m] !== void 0) ? measure(tree, path) : void 0;
       return size ? [[path, size]] : [];
     }));
+    const sizes = sizesIn(head2);
     const perFile = Object.values(caps).some((measures) => measures.maxFileLines !== void 0);
     const [nowLines, beforeLines] = perFile ? [head2.lines(), base2?.lines()] : [/* @__PURE__ */ new Map(), void 0];
-    const findings2 = [...judge2(caps, sizes, parsedBase.caps, warnOnLines)];
+    const findings2 = [...judge2(caps, sizes, parsedBase.caps, warnOnLines, warnOnLines && base2 ? sizesIn(base2) : void 0)];
     const rows = [];
     for (const [path, measures] of Object.entries(caps)) {
       for (const m of SUMS) if (measures[m] !== void 0) rows.push({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${measures[m]} ${UNIT[m]}`] });

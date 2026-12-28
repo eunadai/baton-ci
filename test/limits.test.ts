@@ -22,6 +22,22 @@ describe("judge", () => {
   })
 })
 
+// Pure rule: an advisory folder cap speaks of the change, not of the debt. A byte cap never looks back.
+describe("judge with warnings", () => {
+  it.each([
+    ["grows over the cap", size(5, 11), size(5, 10), ["dispatcher: 11 lines, up from 10, over its cap of 10."]],
+    ["already over, and grows", size(5, 13), size(5, 12), ["dispatcher: 13 lines, up from 12, over its cap of 10."]],
+    ["already over, and stays", size(5, 12), size(5, 12), []],
+    ["already over, and shrinks", size(5, 11), size(5, 12), []],
+    ["grows under the cap", size(5, 10), size(5, 9), []],
+    ["is new, or has no base", size(5, 11), undefined, ["dispatcher: 11 lines, over its cap of 10."]],
+    ["is over its byte cap and shrinks", size(101, 1), size(102, 1), ["dispatcher: 101 bytes, over its cap of 100. Take something out before adding."]],
+  ] as const)("a folder that %s", (_, now, before, expected) => {
+    const found = judge({ dispatcher: { maxBytes: 100, maxLines: 10 } }, new Map([["dispatcher", now]]), {}, true, new Map(before ? [["dispatcher", before]] : []))
+    expect(found.map((f) => f.message)).toEqual(expected)
+  })
+})
+
 // Contract: the config callers write. A wrong config must fail loudly, never pass as "no caps".
 describe("parseCaps", () => {
   it.each([
@@ -61,6 +77,14 @@ it("codeUnder gives the code files of a path, and of the whole repository for a 
   const lines = new Map(Object.entries({ "src/a.ts": 10, "src/deep/b.ts": 20, "src/data.json": 900, "srcs/c.ts": 30, "README.md": 40 }).map(([file, all]) => [file, { all, comments: 0 }]))
   for (const path of ["src", "src/", "./src"]) expect(Object.fromEntries(codeUnder(lines, path))).toEqual({ "src/a.ts": 10, "src/deep/b.ts": 20 })
   expect([...codeUnder(lines, ".").keys()].sort()).toEqual(["src/a.ts", "src/deep/b.ts", "srcs/c.ts"])
+})
+
+// Contract: the run compares a folder with the base only when line counts are advisory.
+it.each([[true, 0], [undefined, 1]] as const)("a folder over its cap that did not grow, with warnOnLines=%s", (warnOnLines, expected) => {
+  const tree = { read: () => "a\nb", files: () => ["src/a.ts"], mentions: () => false, lines: () => new Map() }
+  const config = { src: { maxLines: 1 } }
+  const result = limits.run({ head: tree, base: tree, added: () => [], config, baseConfig: config, warnOnLines })
+  expect("error" in result ? result.error : result.findings.length).toBe(expected)
 })
 
 // Contract: byte budgets still fail a run that also has line warnings.
