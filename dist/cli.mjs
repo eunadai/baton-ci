@@ -146,6 +146,7 @@ var conventions = {
 };
 
 // src/checks/limits.ts
+import { posix } from "node:path";
 var SUMS = ["maxBytes", "maxLines"];
 var MEASURES = [...SUMS, "maxFileLines"];
 var UNIT = { maxBytes: "bytes", maxLines: "lines", maxFileLines: "lines in one file" };
@@ -169,10 +170,11 @@ var measure = (tree, path) => {
   const files = tree.files(path);
   return files.length ? sizeOf(files.map((file) => tree.read(file) ?? "")) : void 0;
 };
-var codeUnder = (lines3, path) => {
-  const at = path.replace(/^\.\//, "").replace(/\/+$/, "") || ".";
-  return new Map([...lines3].flatMap(([file, { all }]) => (at === "." || file === at || file.startsWith(`${at}/`)) && languageOf(file)?.identifiers === true ? [[file, all]] : []));
+var under = (lines3, path) => {
+  const at = posix.normalize(path).replace(/\/+$/, "") || ".";
+  return new Map([...lines3].flatMap(([file, { all }]) => at === "." || file === at || file.startsWith(`${at}/`) ? [[file, all]] : []));
 };
+var codeUnder = (lines3, path) => new Map([...under(lines3, path)].filter(([file]) => languageOf(file)?.identifiers === true));
 var judgeFiles = (cap, now, before, warn = false) => [...now].flatMap(([file, lines3]) => {
   const was = before?.get(file);
   if (lines3 <= cap || was !== void 0 && lines3 <= was) return [];
@@ -180,7 +182,7 @@ var judgeFiles = (cap, now, before, warn = false) => [...now].flatMap(([file, li
   const message = `${file}: ${lines3} lines${from}, over the cap of ${cap} for one file.`;
   return [{ file, warning: warn, message: warn ? message : `${message} Split it by what it does, or take something out.` }];
 });
-var judge2 = (caps, sizes, base2, warn = false) => {
+var judge2 = (caps, sizes, base2, warn = false, before) => {
   const findings2 = [];
   for (const [path, measures] of Object.entries(caps)) {
     const size = sizes.get(path);
@@ -188,7 +190,10 @@ var judge2 = (caps, sizes, base2, warn = false) => {
       const cap = measures[m];
       if (cap !== void 0 && size !== void 0 && size[m] > cap) {
         const warning = warn && m === "maxLines";
-        const message = `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}.`;
+        const was = warning ? before?.get(path) : void 0;
+        if (was !== void 0 && size[m] <= was) continue;
+        const from = was === void 0 ? "" : `, up from ${was}`;
+        const message = `${path}: ${size[m]} ${UNIT[m]}${from}, over its cap of ${cap}.`;
         findings2.push({ file: path, warning, message: warning ? message : `${message} Take something out before adding.` });
       }
     }
@@ -213,13 +218,15 @@ var limits = {
     const parsedBase = parseCaps(baseConfig2);
     if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` };
     const { caps } = parsed;
+    const counted = Object.values(caps).some((measures) => measures.maxFileLines !== void 0 || warnOnLines && measures.maxLines !== void 0);
+    const [nowLines, beforeLines] = counted ? [head2.lines(), base2?.lines()] : [/* @__PURE__ */ new Map(), void 0];
+    const tracked = (lines3, path) => [...under(lines3, path).values()].reduce((sum, all) => sum + all, 0);
     const sizes = new Map(Object.entries(caps).flatMap(([path, measures]) => {
       const size = SUMS.some((m) => measures[m] !== void 0) ? measure(head2, path) : void 0;
-      return size ? [[path, size]] : [];
+      return size ? [[path, warnOnLines && measures.maxLines !== void 0 ? { ...size, maxLines: tracked(nowLines, path) } : size]] : [];
     }));
-    const perFile = Object.values(caps).some((measures) => measures.maxFileLines !== void 0);
-    const [nowLines, beforeLines] = perFile ? [head2.lines(), base2?.lines()] : [/* @__PURE__ */ new Map(), void 0];
-    const findings2 = [...judge2(caps, sizes, parsedBase.caps, warnOnLines)];
+    const before = beforeLines && new Map(Object.keys(caps).map((path) => [path, tracked(beforeLines, path)]));
+    const findings2 = [...judge2(caps, sizes, parsedBase.caps, warnOnLines, before)];
     const rows = [];
     for (const [path, measures] of Object.entries(caps)) {
       for (const m of SUMS) if (measures[m] !== void 0) rows.push({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${measures[m]} ${UNIT[m]}`] });

@@ -1,8 +1,10 @@
+import { posix } from "node:path"
 import type { Check, Finding, Lines, Tree } from "../core/check.js"
 import { languageOf } from "../core/source.js"
 
 // A cap per path: on its bytes or non-blank lines, summed over a folder, or on the lines of each code file under
-// it. Byte caps stay strict even when line counts are advisory.
+// it. Byte caps stay strict even when line counts are advisory, and an advisory folder cap speaks only when the change
+// makes the folder grow.
 
 const SUMS = ["maxBytes", "maxLines"] as const
 const MEASURES = [...SUMS, "maxFileLines"] as const
@@ -37,11 +39,13 @@ const measure = (tree: Tree, path: string): Size | undefined => {
   return files.length ? sizeOf(files.map((file) => tree.read(file) ?? "")) : undefined
 }
 
-// "." is the whole repository. Only code has a cap per file: a lockfile is long without being hard to read.
-export const codeUnder = (lines: ReadonlyMap<string, Lines>, path: string): Files => {
-  const at = path.replace(/^\.\//, "").replace(/\/+$/, "") || "."
-  return new Map([...lines].flatMap(([file, { all }]) => ((at === "." || file === at || file.startsWith(`${at}/`)) && languageOf(file)?.identifiers === true ? [[file, all] as const] : [])))
+// "." is the whole repository.
+const under = (lines: ReadonlyMap<string, Lines>, path: string): Files => {
+  const at = posix.normalize(path).replace(/\/+$/, "") || "."
+  return new Map([...lines].flatMap(([file, { all }]) => (at === "." || file === at || file.startsWith(`${at}/`) ? [[file, all] as const] : [])))
 }
+// Only code has a cap per file: a lockfile is long without being hard to read.
+export const codeUnder = (lines: ReadonlyMap<string, Lines>, path: string): Files => new Map([...under(lines, path)].filter(([file]) => languageOf(file)?.identifiers === true))
 
 // Only a new file or one that grew fails, so a repository can adopt a cap before every file fits.
 export const judgeFiles = (cap: number, now: Files, before: Files | undefined, warn = false): ReadonlyArray<Finding> =>
@@ -53,7 +57,7 @@ export const judgeFiles = (cap: number, now: Files, before: Files | undefined, w
     return [{ file, warning: warn, message: warn ? message : `${message} Split it by what it does, or take something out.` }]
   })
 
-export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps, warn = false): ReadonlyArray<Finding> => {
+export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps, warn = false, before?: Files): ReadonlyArray<Finding> => {
   const findings: Array<Finding> = []
   for (const [path, measures] of Object.entries(caps)) {
     const size = sizes.get(path)
@@ -61,7 +65,10 @@ export const judge = (caps: Caps, sizes: ReadonlyMap<string, Size>, base: Caps, 
       const cap = measures[m]
       if (cap !== undefined && size !== undefined && size[m] > cap) {
         const warning = warn && m === "maxLines"
-        const message = `${path}: ${size[m]} ${UNIT[m]}, over its cap of ${cap}.`
+        const was = warning ? before?.get(path) : undefined
+        if (was !== undefined && size[m] <= was) continue
+        const from = was === undefined ? "" : `, up from ${was}`
+        const message = `${path}: ${size[m]} ${UNIT[m]}${from}, over its cap of ${cap}.`
         findings.push({ file: path, warning, message: warning ? message : `${message} Take something out before adding.` })
       }
     }
@@ -87,13 +94,16 @@ export const limits: Check = {
     const parsedBase = parseCaps(baseConfig)
     if ("error" in parsedBase) return { error: `base config: ${parsedBase.error}` }
     const { caps } = parsed
+    const counted = Object.values(caps).some((measures) => measures.maxFileLines !== undefined || (warnOnLines && measures.maxLines !== undefined))
+    const [nowLines, beforeLines] = counted ? [head.lines(), base?.lines()] : [new Map<string, Lines>(), undefined]
+    const tracked = (lines: ReadonlyMap<string, Lines>, path: string) => [...under(lines, path).values()].reduce((sum, all) => sum + all, 0)
     const sizes = new Map(Object.entries(caps).flatMap(([path, measures]) => {
       const size = SUMS.some((m) => measures[m] !== undefined) ? measure(head, path) : undefined
-      return size ? [[path, size] as const] : []
+      // What is compared with the base is counted the same way on both sides: the tracked files.
+      return size ? [[path, warnOnLines && measures.maxLines !== undefined ? { ...size, maxLines: tracked(nowLines, path) } : size] as const] : []
     }))
-    const perFile = Object.values(caps).some((measures) => measures.maxFileLines !== undefined)
-    const [nowLines, beforeLines] = perFile ? [head.lines(), base?.lines()] : [new Map<string, Lines>(), undefined]
-    const findings = [...judge(caps, sizes, parsedBase.caps, warnOnLines)]
+    const before = beforeLines && new Map(Object.keys(caps).map((path) => [path, tracked(beforeLines, path)]))
+    const findings = [...judge(caps, sizes, parsedBase.caps, warnOnLines, before)]
     const rows = []
     for (const [path, measures] of Object.entries(caps)) {
       for (const m of SUMS) if (measures[m] !== undefined) rows.push({ cells: [path, String(sizes.get(path)?.[m] ?? "absent"), `${measures[m]} ${UNIT[m]}`] })
