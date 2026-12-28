@@ -146,6 +146,7 @@ var conventions = {
 };
 
 // src/checks/limits.ts
+import { posix } from "node:path";
 var SUMS = ["maxBytes", "maxLines"];
 var MEASURES = [...SUMS, "maxFileLines"];
 var UNIT = { maxBytes: "bytes", maxLines: "lines", maxFileLines: "lines in one file" };
@@ -170,7 +171,7 @@ var measure = (tree, path) => {
   return files.length ? sizeOf(files.map((file) => tree.read(file) ?? "")) : void 0;
 };
 var under = (lines3, path) => {
-  const at = path.replace(/^\.\//, "").replace(/\/+$/, "") || ".";
+  const at = posix.normalize(path).replace(/\/+$/, "") || ".";
   return new Map([...lines3].flatMap(([file, { all }]) => at === "." || file === at || file.startsWith(`${at}/`) ? [[file, all]] : []));
 };
 var codeUnder = (lines3, path) => new Map([...under(lines3, path)].filter(([file]) => languageOf(file)?.identifiers === true));

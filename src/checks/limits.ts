@@ -1,3 +1,4 @@
+import { posix } from "node:path"
 import type { Check, Finding, Lines, Tree } from "../core/check.js"
 import { languageOf } from "../core/source.js"
 
@@ -40,7 +41,7 @@ const measure = (tree: Tree, path: string): Size | undefined => {
 
 // "." is the whole repository.
 const under = (lines: ReadonlyMap<string, Lines>, path: string): Files => {
-  const at = path.replace(/^\.\//, "").replace(/\/+$/, "") || "."
+  const at = posix.normalize(path).replace(/\/+$/, "") || "."
   return new Map([...lines].flatMap(([file, { all }]) => (at === "." || file === at || file.startsWith(`${at}/`) ? [[file, all] as const] : [])))
 }
 // Only code has a cap per file: a lockfile is long without being hard to read.

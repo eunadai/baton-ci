@@ -60,7 +60,7 @@ describe("judgeFiles", () => {
 
 it("codeUnder gives the code files of a path, and of the whole repository for a dot", () => {
   const lines = new Map(Object.entries({ "src/a.ts": 10, "src/deep/b.ts": 20, "src/data.json": 900, "srcs/c.ts": 30, "README.md": 40 }).map(([file, all]) => [file, { all, comments: 0 }]))
-  for (const path of ["src", "src/", "./src"]) expect(Object.fromEntries(codeUnder(lines, path))).toEqual({ "src/a.ts": 10, "src/deep/b.ts": 20 })
+  for (const path of ["src", "src/", "./src", "./deep/.././src//"]) expect(Object.fromEntries(codeUnder(lines, path))).toEqual({ "src/a.ts": 10, "src/deep/b.ts": 20 })
   expect([...codeUnder(lines, ".").keys()].sort()).toEqual(["src/a.ts", "src/deep/b.ts", "srcs/c.ts"])
 })
 
