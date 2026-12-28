@@ -17,24 +17,9 @@ describe("judge", () => {
     ["a cap is removed", { "WORKFLOW.md": { maxBytes: 100 } }, {}, caps, ["dispatcher: the cap on lines (10) was removed. Caps only go down."]],
     ["a new cap is added", { ...caps, "a.md": { maxBytes: 5 } }, {}, caps, []],
     ["the cap for one file goes up", { src: { maxFileLines: 300 } }, {}, { src: { maxFileLines: 200 } }, ["src: the cap on lines in one file went up from 200 to 300. Caps only go down."]],
-  ] as const)("%s", (_, now, sizes, base, expected) => {
-    expect(judge(now, new Map(Object.entries(sizes)), base).map((f) => f.message)).toEqual(expected)
-  })
-})
-
-// Pure rule: an advisory folder cap speaks of the change, not of the debt. A byte cap never looks back.
-describe("judge with warnings", () => {
-  it.each([
-    ["grows over the cap", size(5, 11), size(5, 10), ["dispatcher: 11 lines, up from 10, over its cap of 10."]],
-    ["already over, and grows", size(5, 13), size(5, 12), ["dispatcher: 13 lines, up from 12, over its cap of 10."]],
-    ["already over, and stays", size(5, 12), size(5, 12), []],
-    ["already over, and shrinks", size(5, 11), size(5, 12), []],
-    ["grows under the cap", size(5, 10), size(5, 9), []],
-    ["is new, or has no base", size(5, 11), undefined, ["dispatcher: 11 lines, over its cap of 10."]],
-    ["is over its byte cap and shrinks", size(101, 1), size(102, 1), ["dispatcher: 101 bytes, over its cap of 100. Take something out before adding."]],
-  ] as const)("a folder that %s", (_, now, before, expected) => {
-    const found = judge({ dispatcher: { maxBytes: 100, maxLines: 10 } }, new Map([["dispatcher", now]]), {}, true, new Map(before ? [["dispatcher", before]] : []))
-    expect(found.map((f) => f.message)).toEqual(expected)
+    ["as warnings, only a folder that grew speaks, and bytes still do", { grew: { maxLines: 10 }, same: { maxLines: 10 }, shrank: { maxLines: 10 }, bytes: { maxBytes: 100 } }, { grew: size(1, 12), same: size(1, 12), shrank: size(1, 12), bytes: size(101, 1) }, {}, ["grew: 12 lines, up from 11, over its cap of 10.", "bytes: 101 bytes, over its cap of 100. Take something out before adding."], { grew: size(1, 11), same: size(1, 12), shrank: size(1, 13), bytes: size(102, 1) }],
+  ] as ReadonlyArray<[string, Caps, Record<string, Size>, Caps, ReadonlyArray<string>, Record<string, Size>?]>)("%s", (_, now, sizes, base, expected, before) => {
+    expect(judge(now, new Map(Object.entries(sizes)), base, before !== undefined, new Map(Object.entries(before ?? {}))).map((f) => f.message)).toEqual(expected)
   })
 })
 
@@ -79,26 +64,20 @@ it("codeUnder gives the code files of a path, and of the whole repository for a 
   expect([...codeUnder(lines, ".").keys()].sort()).toEqual(["src/a.ts", "src/deep/b.ts", "srcs/c.ts"])
 })
 
-// Contract: the run compares a folder with the base only when line counts are advisory.
-it.each([[true, 0], [undefined, 1]] as const)("a folder over its cap that did not grow, with warnOnLines=%s", (warnOnLines, expected) => {
-  const tree = { read: () => "a\nb", files: () => ["src/a.ts"], mentions: () => false, lines: () => new Map() }
-  const config = { src: { maxLines: 1 } }
-  const result = limits.run({ head: tree, base: tree, added: () => [], config, baseConfig: config, warnOnLines })
-  expect("error" in result ? result.error : result.findings.length).toBe(expected)
-})
-
-// Contract: byte budgets still fail a run that also has line warnings.
+// Contract: byte budgets still fail a run that also has line warnings, and only warnings ask whether a folder grew.
 it.each([
-  [undefined, 0, 7],
-  [true, 2, 3],
-] as const)("mixed limits with warnOnLines=%s", (warnOnLines, warnings, errors) => {
+  [undefined, false, 0, 7],
+  [true, false, 2, 3],
+  [undefined, true, 0, 6],
+  [true, true, 0, 3],
+] as const)("mixed limits with warnOnLines=%s and an equal base=%s", (warnOnLines, equalBase, warnings, errors) => {
   const head = {
     read: () => "aa\nbb", files: () => ["a.ts"], mentions: () => false,
     lines: () => new Map([["a.ts", { all: 2, comments: 0 }]]),
   }
   const config = { "a.ts": { maxLines: 1, maxBytes: 3, maxFileLines: 1 } }
   const baseConfig = { "a.ts": { maxBytes: 2 }, old: { maxBytes: 1, maxLines: 1, maxFileLines: 1 } }
-  const result = limits.run({ head, base: undefined, added: () => [], config, baseConfig, warnOnLines })
+  const result = limits.run({ head, base: equalBase ? head : undefined, added: () => [], config, baseConfig, warnOnLines })
   if ("error" in result) throw Error(result.error)
   expect(result.findings.filter((f) => f.warning)).toHaveLength(warnings)
   expect(result.findings.filter((f) => !f.warning)).toHaveLength(errors)
